@@ -1,0 +1,4 @@
+# Shell scripts run on Linux VMs: always LF, even when checked out on Windows (2026-12-02:
+# the E2E bake script failed with CRLF).
+*.sh text eol=lf
+backend/gamezone/e2e_image/* text eol=lf
