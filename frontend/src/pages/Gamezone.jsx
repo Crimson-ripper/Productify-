@@ -19,6 +19,25 @@ const SHOW_GAME_LIBRARY = false;
 
 const PG_CONNECT_DOWNLOAD_URL = "https://github.com/Crimson-ripper/PG-Connect/releases/download/pfy-v0.2.0/PGConnect-Setup-0.2.0-x64.msi";
 
+const HOW_IT_WORKS = [
+  ["Download Cloud Play", "Install our free streaming app on your Windows 10/11 PC."],
+  ["Pick a machine", "Choose a gaming PC near you. Closer machines mean less delay."],
+  ["Press Play", "We set the machine up for you in about 5–10 minutes, then Cloud Play connects to it."],
+  ["Sign in and play", "Choose Steam or Epic Games, sign in to your own account and play the games you own."],
+  ["End the session", "Billing stops and the machine is deleted with everything on it. Your progress stays in Steam's or Epic's cloud saves."],
+];
+
+const GZ_FAQ = [
+  ["Which games can I play?", "Games you own on Steam or the Epic Games Store. We don't sell or include games: you sign in to your own account. Some online games may not allow playing from a cloud PC."],
+  ["What do I need?", "A Windows 10 or 11 (64-bit) PC with the Cloud Play app, a controller or keyboard and mouse, and a fast, stable internet connection. A wired connection or 5 GHz Wi-Fi works best."],
+  ["How much does it cost?", "Each machine shows its price per hour. You're billed per minute from your credits, only while the machine is ready for you. Prices in your currency are approximate; credits are charged in US dollars."],
+  ["What if my credit runs low?", "We warn you with a popup and an email before it runs out. When your credit reaches zero, the session ends."],
+  ["Is my Steam or Epic account safe?", "You sign in yourself on a machine that only you are using. When the session ends, the machine is deleted with everything on it, including your sign-in."],
+  ["What happens to my saved games?", "Your progress is kept through Steam's and Epic's cloud saves, so you can carry on next time on any machine."],
+  ["How long does it take to start?", "Usually about 5–10 minutes while we prepare the machine. You're not charged during setup."],
+  ["Can I play on a Mac or phone?", "Not yet. Cloud Play is available for Windows 10/11 PCs only for now."],
+];
+
 export default function Gamezone() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -277,7 +296,7 @@ export default function Gamezone() {
     <>
       <SEO
         title={IS_PLAY ? `${GZ_NAME} — Play your PC games on a cloud GPU` : `${GZ_NAME} — Play your PC games on a cloud GPU · Productify`}
-        description="Rent a cloud gaming PC near you by the hour and play your own Steam or Epic games on it through PG Connect."
+        description="Rent a cloud gaming PC near you by the hour and play your own Steam or Epic games on it through Cloud Play, our app for Windows."
         path={IS_PLAY ? "/" : "/gamezone"}
       />
 
@@ -287,19 +306,24 @@ export default function Gamezone() {
         <h1>{GZ_TAGLINE}</h1>
         <p>
           Pick a machine near you and play your own Steam or Epic games on it, streamed
-          to your Windows PC through PG Connect. You pay by the hour in credits, only while
+          to your PC through Cloud Play. You pay by the hour in credits, only while
           the session runs.
         </p>
+        <div className="hero-actions">
+          <a href="#gz-play" className="primary-button" onClick={() => track("cta_click", { cta_name: "gz_hero_start" })}>Start playing <ArrowRight size={17} /></a>
+          <a href="#gz-how" className="text-button">How it works</a>
+        </div>
+        <p className="gz-req">Works on Windows 10/11 (64-bit) PCs. Mac and phone apps aren't available yet.</p>
       </section>
 
       <section className="gz-client-wrap" aria-labelledby="gz-client-title">
         <div className="gz-client">
-        <div className="gz-client-mark" aria-hidden="true">P</div>
+        <div className="gz-client-mark" aria-hidden="true">C</div>
         <div className="gz-client-text">
           <div className="gz-client-eyebrow">Pilot · Windows 10/11 (64-bit)</div>
-          <h2 id="gz-client-title">PG Connect</h2>
+          <h2 id="gz-client-title">Cloud Play</h2>
           <p>
-            Our game-streaming app for Gamezone sessions. Gamezone is in a closed pilot: you need a
+            Our game-streaming app for {GZ_NAME}. Gamezone is in a closed pilot: you need a
             session code from Productify to connect, and it is not open to the public yet.
           </p>
         </div>
@@ -316,7 +340,21 @@ export default function Gamezone() {
         </div>
       </section>
 
-      <GamezonePlay downloadUrl={PG_CONNECT_DOWNLOAD_URL} />
+      <div id="gz-play" className="gz-anchor"><GamezonePlay downloadUrl={PG_CONNECT_DOWNLOAD_URL} /></div>
+
+      <section className="lp-section gz-info" id="gz-how" aria-labelledby="gz-how-title">
+        <h2 id="gz-how-title">How it works</h2>
+        <ol className="hm-steps">
+          {HOW_IT_WORKS.map(([t, d], i) => <li key={t}><span className="hm-step-n">{i + 1}</span><b>{t}</b><p>{d}</p></li>)}
+        </ol>
+      </section>
+
+      <section className="lp-section gz-info" aria-labelledby="gz-faq-title">
+        <h2 id="gz-faq-title">FAQ</h2>
+        <div className="lp-faq">
+          {GZ_FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
+        </div>
+      </section>
 
       {SHOW_GAME_LIBRARY && (<>
       <nav className="gz-tabs" aria-label="Gamezone sections">

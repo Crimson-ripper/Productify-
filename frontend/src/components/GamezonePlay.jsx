@@ -5,6 +5,7 @@ import { api, money, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
+import { useLocalPrice } from "@/lib/localPrice";
 
 // Gamezone play (flow A): pick a region and a machine near you, pick Steam or Epic, press Play.
 // We rent that machine, set it up (5-10 minutes), then PG Connect joins it with the session code.
@@ -16,6 +17,8 @@ const fmtTime = (s) => `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) 
 
 export default function GamezonePlay({ downloadUrl }) {
   const { user } = useAuth();
+  const { local } = useLocalPrice();
+  const price = (usd) => local(usd) || money(usd);
   const navigate = useNavigate();
   const [enabled, setEnabled] = useState(null);
   const [country, setCountry] = useState("");
@@ -110,7 +113,7 @@ export default function GamezonePlay({ downloadUrl }) {
       <div className="gz-play">
         <div className="gz-play-head">
           <h2 id="gz-play-title">Play on a cloud gaming PC</h2>
-          <p>Rent a gaming machine near you by the hour and play your own Steam or Epic games on it through PG Connect.</p>
+          <p>Rent a gaming machine near you by the hour and play your own Steam or Epic games on it through Cloud Play.</p>
         </div>
 
         {live || (session && session.status === "terminated") ? (
@@ -136,22 +139,22 @@ export default function GamezonePlay({ downloadUrl }) {
                 <div className="gz-session-actions">
                   <a className="primary-button" href={session.connect_url}
                      onClick={() => track("cta_click", { cta_name: "gamezone_launch" })}>
-                    <Play size={15} /> Open in PG Connect
+                    <Play size={15} /> Open in Cloud Play
                   </a>
                   <button className="secondary-button" onClick={end} disabled={busy}><Square size={14} /> End session</button>
                 </div>
                 {session.idle_seconds_left != null && (
                   <p className="gz-idle" role="status">
-                    <AlertTriangle size={14} /> Not connected. This session ends in about {Math.max(1, Math.ceil(session.idle_seconds_left / 60))} min unless you connect with PG Connect, so it doesn't use up your credit.
+                    <AlertTriangle size={14} /> Not connected. This session ends in about {Math.max(1, Math.ceil(session.idle_seconds_left / 60))} min unless you connect with Cloud Play, so it doesn't use up your credit.
                   </p>
                 )}
                 <p className="gz-muted">
-                  Choose Steam or Epic in PG Connect after it connects (PG Connect 0.1.8 or newer). No PG Connect yet? <a href={downloadUrl} download>Download it</a>, then enter the code.
+                  Choose Steam or Epic in Cloud Play after it connects (Cloud Play 0.1.8 or newer). No Cloud Play yet? <a href={downloadUrl} download>Download it</a>, then enter the code.
                 </p>
                 <dl className="gz-meter">
                   <div><dt>Time</dt><dd>{fmtTime(session.runtime_seconds || 0)}</dd></div>
                   <div><dt>Cost so far</dt><dd>{money(session.cost || 0)}</dd></div>
-                  <div><dt>Price</dt><dd>{money(session.hourly_price || 0)}/h</dd></div>
+                  <div><dt>Price</dt><dd>{money(session.hourly_price || 0)}/h{local(session.hourly_price) ? ` (≈ ${local(session.hourly_price)})` : ""}</dd></div>
                   {session.minutes_left != null && <div><dt>Credit left</dt><dd>about {fmtTime(session.minutes_left * 60)}</dd></div>}
                 </dl>
               </>
@@ -191,20 +194,21 @@ export default function GamezonePlay({ downloadUrl }) {
                   <input type="radio" name="gz-machine" checked={m.offer_id === offerId} onChange={() => setOfferId(m.offer_id)} />
                   <span className="gz-machine-gpu"><Cpu size={14} /> {m.gpu} <small>{m.vram_gb} GB</small>{m.recommended && <em className="gz-best">Best value</em>}</span>
                   <span className="gz-machine-meta">{m.location}{m.ping_ms != null ? ` · ~${m.ping_ms} ms delay` : ""} · {m.cpu_cores} cores · {m.ram_gb} GB RAM</span>
-                  <span className="gz-machine-price">{money(m.price)}<small>/h</small></span>
+                  <span className="gz-machine-price">{price(m.price)}<small>/h</small>{local(m.price) && <small className="gz-usd">{money(m.price)}/h</small>}</span>
                 </label>
               ))}
             </div>
 
 
             <ul className="gz-terms">
-              <li>In PG Connect you choose Steam or Epic Games, and can switch between them while you play. You sign in to your own account and play games you own.</li>
+              <li>In Cloud Play you choose Steam or Epic Games, and can switch between them while you play. You sign in to your own account and play games you own.</li>
               <li>When the session ends, the machine is deleted with everything on it, including your sign-in. Progress is kept through Steam's and Epic's cloud saves.</li>
               <li>Billed per minute from your credits while the machine is ready. We warn you by popup and email when your credit is running low; the session ends when it runs out.</li>
+              {local(1) && <li>Prices in your currency are approximate. Credits are charged in US dollars.</li>}
             </ul>
 
             <button className="primary-button gz-play-btn" onClick={start} disabled={busy || !offerId}>
-              <Play size={15} /> {user ? `Play${picked ? ` · ${money(picked.price)}/h` : ""}` : "Sign in to play"}
+              <Play size={15} /> {user ? `Play${picked ? ` · ${price(picked.price)}/h` : ""}` : "Sign in to play"}
             </button>
           </div>
         )}
