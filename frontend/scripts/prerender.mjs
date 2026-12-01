@@ -9,11 +9,10 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
-const ROUTES = [
+const LEGAL = ["/legal/privacy", "/legal/terms", "/legal/refunds", "/legal/cookies", "/legal/acceptable-use", "/legal/contact"];
+const MAIN_ROUTES = [
   "/", "/rent-compute", "/earn-with-hardware", "/waitlist", "/apply",
-  "/pricing", "/security", "/faq", "/rentals",
-  "/legal/privacy", "/legal/terms", "/legal/refunds", "/legal/cookies",
-  "/legal/acceptable-use", "/legal/contact",
+  "/pricing", "/security", "/faq", "/rentals", ...LEGAL,
 ];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,8 +30,11 @@ for (const f of [".env", ".env.production", ".env.local", ".env.production.local
   }
 }
 for (const [k, v] of Object.entries(process.env)) if (k.startsWith("REACT_APP_")) env[k] = v;
+// play.productifynow.com (REACT_APP_SITE=play, lib/site.js) pre-renders only its own pages.
+const IS_PLAY = env.REACT_APP_SITE === "play";
+const ROUTES = IS_PLAY ? ["/", ...LEGAL] : MAIN_ROUTES;
 // The shop and sell pages are only pre-rendered while the marketplace is on (lib/features.js).
-if (env.REACT_APP_MARKETPLACE_ENABLED === "true") ROUTES.push("/shop", "/sell");
+if (!IS_PLAY && env.REACT_APP_MARKETPLACE_ENABLED === "true") ROUTES.push("/shop", "/sell");
 
 await build({
   entryPoints: [path.join(root, "scripts", "prerender-entry.jsx")],
@@ -67,5 +69,22 @@ for (const route of ROUTES) {
     failed += 1;
     console.error(`prerender failed for ${route}: ${err.message}`);
   }
+}
+// The play site replaces the main site's sitemap and robots.txt (copied from public/) with its own.
+if (IS_PLAY) {
+  const site = "https://play.productifynow.com";
+  const urls = ROUTES.map((r) => `  <url><loc>${site}${r}</loc></url>`).join("\n");
+  fs.writeFileSync(path.join(buildDir, "sitemap.xml"),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls}
+</urlset>
+`);
+  fs.writeFileSync(path.join(buildDir, "robots.txt"), `User-agent: *
+Allow: /
+
+Sitemap: ${site}/sitemap.xml
+`);
+  console.log("wrote play sitemap.xml and robots.txt");
 }
 if (failed) process.exit(1);

@@ -5,6 +5,7 @@ import { api, money, getErrorMessage } from "@/lib/api";
 import { PLACEHOLDER_IMG, imgFallback } from "@/lib/image";
 import { useAuth } from "@/contexts/AuthContext";
 import SEO from "@/components/SEO";
+import { GZ_NAME, IS_PLAY } from "@/lib/site";
 import GamePackageUploader from "@/components/GamePackageUploader";
 import GamezonePlay from "@/components/GamezonePlay";
 import { toast } from "sonner";
@@ -275,9 +276,9 @@ export default function Gamezone() {
   return (
     <>
       <SEO
-        title="Gamezone — Play games on a rented GPU · Productify"
+        title={IS_PLAY ? `${GZ_NAME} — Play your PC games on a cloud GPU` : "Gamezone — Play games on a rented GPU · Productify"}
         description="Rent a cloud gaming PC near you by the hour and play your own Steam or Epic games on it through PG Connect."
-        path="/gamezone"
+        path={IS_PLAY ? "/" : "/gamezone"}
       />
 
       <section className="page-hero gz-hero lp-hero">
@@ -285,8 +286,9 @@ export default function Gamezone() {
         <div className="eyebrow">Gamezone</div>
         <h1>Play on someone else's GPU</h1>
         <p>
-          Pick a game, pick a machine, and play it streamed to your browser. You pay
-          by the hour in credits, only while the session runs.
+          Pick a machine near you and play your own Steam or Epic games on it, streamed
+          to your Windows PC through PG Connect. You pay by the hour in credits, only while
+          the session runs.
         </p>
       </section>
 

@@ -5898,6 +5898,7 @@ DEFAULT_ORIGINS = [
     "https://productify-two.vercel.app",
     "https://productifynow.com",
     "https://www.productifynow.com",
+    "https://play.productifynow.com",  # Gamezone site (same backend and accounts), 2026-12-01
 ]
 env_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 all_origins = list(dict.fromkeys(DEFAULT_ORIGINS + env_origins))

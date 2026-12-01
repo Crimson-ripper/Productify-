@@ -1,4 +1,5 @@
 import { Helmet } from "react-helmet-async";
+import { GZ_NAME, IS_PLAY, SITE_URL } from "@/lib/site";
 
 export default function SEO({
   title = "Productify — Digital products and GPU rentals",
@@ -8,7 +9,7 @@ export default function SEO({
   type = "website",
   jsonLd,
 }) {
-  const site = "https://www.productifynow.com";
+  const site = SITE_URL;
   const url = site + path;
   const img = image || `${site}/og-cover-v2.jpg`;
   return (
@@ -17,7 +18,7 @@ export default function SEO({
       <meta name="description" content={description} />
       <link rel="canonical" href={url} />
       <meta property="og:type" content={type} />
-      <meta property="og:site_name" content="Productify" />
+      <meta property="og:site_name" content={IS_PLAY ? `${GZ_NAME} by Productify` : "Productify"} />
       <meta property="og:title" content={title} />
       <meta property="og:description" content={description} />
       <meta property="og:url" content={url} />

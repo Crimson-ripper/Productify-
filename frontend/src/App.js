@@ -5,6 +5,7 @@ import { MARKETPLACE_ENABLED } from "@/lib/features";
 // Shop, Sell, bag and orders are paused: their old links go to the homepage.
 const market = (page) => (MARKETPLACE_ENABLED ? page : <Navigate to="/" replace />);
 import { track } from "@/lib/analytics";
+import { IS_PLAY, MAIN_URL, PLAY_URL } from "@/lib/site";
 import { Toaster } from "sonner";
 import "@/App.css";
 import { AuthProvider } from "@/contexts/AuthContext";
@@ -57,6 +58,40 @@ import VerifyEmail from "@/pages/VerifyEmail";
 import PolicyBumpModal from "@/components/PolicyBumpModal";
 import CreditGraceAlert from "@/components/CreditGraceAlert";
 
+// Sends the browser to another site, keeping the path (pages the current site doesn't serve).
+function GoTo({ base }) {
+  const { pathname, search, hash } = useLocation();
+  useEffect(() => { window.location.replace(base + pathname + search + hash); }, [base, pathname, search, hash]);
+  return null;
+}
+
+// play.productifynow.com: Gamezone is the home page; sign-in, sessions, payments and the legal
+// pages work here too; every other path is a main-site page.
+const playRoutes = (
+  <>
+    <Route path="/" element={<Gamezone />} />
+    <Route path="/gamezone" element={<Navigate to="/" replace />} />
+    <Route path="/gamezone/select-host/:gameId" element={<ProtectedRoute><GameHostSelect /></ProtectedRoute>} />
+    <Route path="/gamezone/session/:id" element={<ProtectedRoute><GameSession /></ProtectedRoute>} />
+    <Route path="/login" element={<Login />} />
+    <Route path="/register" element={<Register />} />
+    <Route path="/verify-email" element={<VerifyEmail />} />
+    <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+    <Route path="/instances" element={<ProtectedRoute><MyInstances /></ProtectedRoute>} />
+    <Route path="/instances/:id" element={<ProtectedRoute><InstanceDetail /></ProtectedRoute>} />
+    <Route path="/payment/processing" element={<ProtectedRoute><PaymentProcessing /></ProtectedRoute>} />
+    <Route path="/payment/success" element={<PaymentSuccess />} />
+    <Route path="/payment/cancel" element={<PaymentCancel />} />
+    <Route path="/legal/privacy" element={<PrivacyPolicy />} />
+    <Route path="/legal/terms" element={<Terms />} />
+    <Route path="/legal/refunds" element={<Refund />} />
+    <Route path="/legal/cookies" element={<Cookies />} />
+    <Route path="/legal/acceptable-use" element={<AcceptableUse />} />
+    <Route path="/legal/contact" element={<Contact />} />
+    <Route path="*" element={<GoTo base={MAIN_URL} />} />
+  </>
+);
+
 export function AppRouter() {
   const location = useLocation();
   // Every new page starts at the top (React Router would otherwise keep the old scroll position).
@@ -84,6 +119,7 @@ export function AppRouter() {
       <VerifyEmailBar />
       <main className="app-main">
         <Routes>
+          {IS_PLAY ? playRoutes : (<>
           <Route path="/" element={<Home />} />
           <Route path="/rent-compute" element={<RentCompute />} />
           <Route path="/earn-with-hardware" element={<EarnWithHardware />} />
@@ -94,7 +130,7 @@ export function AppRouter() {
           <Route path="/faq" element={<Faq />} />
           <Route path="/shop" element={market(<Shop />)} />
           <Route path="/rentals" element={<Rentals />} />
-          <Route path="/gamezone" element={<Gamezone />} />
+          <Route path="/gamezone" element={PLAY_URL ? <GoTo base={PLAY_URL} /> : <Gamezone />} />
           <Route path="/gamezone/select-host/:gameId" element={<ProtectedRoute><GameHostSelect /></ProtectedRoute>} />
           <Route path="/gamezone/session/:id" element={<ProtectedRoute><GameSession /></ProtectedRoute>} />
           <Route path="/rentals/reserve/:id" element={<ProtectedRoute><GpuRentalSpace /></ProtectedRoute>} />
@@ -127,6 +163,7 @@ export function AppRouter() {
           <Route path="/legal/acceptable-use" element={<AcceptableUse />} />
           <Route path="/legal/contact" element={<Contact />} />
           <Route path="*" element={<NotFound />} />
+          </>)}
         </Routes>
       </main>
       <Footer />

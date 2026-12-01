@@ -4,19 +4,26 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 import { useEffect, useRef, useState } from "react";
 import { MARKETPLACE_ENABLED } from "@/lib/features";
+import { GZ_NAME, IS_PLAY, MAIN_URL, PLAY_URL } from "@/lib/site";
 
 // Compute journey first, then the marketplace.
-const NAV = [
+const NAV = IS_PLAY ? [
+  { to: "/", label: "Play", testid: "nav-play-link" },
+] : [
   { to: "/rent-compute", label: "Rent compute", testid: "nav-rent-compute-link" },
   { to: "/rentals", label: "GPU rentals", testid: "nav-rentals-link" },
   { to: "/earn-with-hardware", label: "Earn with hardware", testid: "nav-earn-link" },
 ];
-const MARKET = [
+// On the play site this column links back to Productify; on the main site Gamezone goes to
+// play.productifynow.com once REACT_APP_PLAY_URL is set.
+const MARKET = IS_PLAY ? [
+  { href: MAIN_URL, label: "Productify", testid: "nav-productify-link" },
+] : [
   ...(MARKETPLACE_ENABLED ? [
     { to: "/shop", label: "Shop", testid: "nav-shop-link" },
     { to: "/sell", label: "Sell", testid: "nav-sell-link" },
   ] : []),
-  { to: "/gamezone", label: "Gamezone", testid: "nav-gamezone-link" },
+  PLAY_URL ? { href: PLAY_URL, label: "Gamezone", testid: "nav-gamezone-link" } : { to: "/gamezone", label: "Gamezone", testid: "nav-gamezone-link" },
 ];
 
 export default function Navbar() {
@@ -53,19 +60,21 @@ export default function Navbar() {
   return (
     <>
       <header className="topbar nb">
-        <Link to="/" className="brand" data-testid="brand-link" aria-label="Productify home">
-          <span className="brand-mark">P</span>
-          <span>productify<span className="brand-dot">.</span></span>
+        <Link to="/" className="brand" data-testid="brand-link" aria-label={IS_PLAY ? `${GZ_NAME} home` : "Productify home"}>
+          <span className="brand-mark">{IS_PLAY ? GZ_NAME[0] : "P"}</span>
+          <span>{IS_PLAY ? GZ_NAME.toLowerCase() : "productify"}<span className="brand-dot">.</span></span>
         </Link>
 
         <nav className="main-nav nb-links" data-testid="main-navigation" aria-label="Main">
-          {NAV.map((n) => <NavLink key={n.to} to={n.to} data-testid={n.testid}>{n.label}</NavLink>)}
+          {NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.to === "/"} data-testid={n.testid}>{n.label}</NavLink>)}
           <span className="nb-sep" aria-hidden="true" />
-          {MARKET.map((n) => <NavLink key={n.to} to={n.to} data-testid={n.testid} className="nb-market">{n.label}</NavLink>)}
+          {MARKET.map((n) => n.href
+            ? <a key={n.href} href={n.href} data-testid={n.testid} className="nb-market">{n.label}</a>
+            : <NavLink key={n.to} to={n.to} data-testid={n.testid} className="nb-market">{n.label}</NavLink>)}
         </nav>
 
         <div className="header-actions nb-actions">
-          <form className={searchOpen ? "nb-search is-open" : "nb-search"} onSubmit={onSearch} role="search" data-testid="header-search-form">
+          {!IS_PLAY && <form className={searchOpen ? "nb-search is-open" : "nb-search"} onSubmit={onSearch} role="search" data-testid="header-search-form">
             <input
               ref={searchRef}
               value={q}
@@ -80,7 +89,7 @@ export default function Navbar() {
               onClick={(e) => { if (!searchOpen) { e.preventDefault(); setSearchOpen(true); } }}>
               <Search size={19} />
             </button>
-          </form>
+          </form>}
 
           {MARKETPLACE_ENABLED && (
             <Link to="/cart" className="nb-icon nb-bag bag-button" data-testid="cart-button" aria-label={`Bag, ${cart.length} item${cart.length === 1 ? "" : "s"}`}>
@@ -109,12 +118,12 @@ export default function Navbar() {
                 <Link to="/profile" role="menuitem" data-testid="menu-profile-link"><UserRound size={15} /> Profile</Link>
                 {MARKETPLACE_ENABLED && <Link to="/orders" role="menuitem" data-testid="menu-orders-link"><ShoppingBag size={15} /> Orders</Link>}
                 <Link to="/instances" role="menuitem" data-testid="menu-instances-link"><Zap size={15} /> My instances</Link>
-                {isAdmin ? (
+                {!IS_PLAY && (isAdmin ? (
                   <Link to="/dashboard" role="menuitem" className="menu-admin" data-testid="menu-admin-link"><ShieldCheck size={15} /> Admin console</Link>
                 ) : (
                   <Link to="/dashboard" role="menuitem" data-testid="menu-dashboard-link"><LayoutDashboard size={15} /> Dashboard</Link>
-                )}
-                <Link to="/seller-studio" role="menuitem" data-testid="menu-seller-link"><Package size={15} /> Seller studio</Link>
+                ))}
+                {!IS_PLAY && <Link to="/seller-studio" role="menuitem" data-testid="menu-seller-link"><Package size={15} /> Seller studio</Link>}
                 <button role="menuitem" className="nb-signout" onClick={() => { logout(); navigate("/"); }} data-testid="menu-signout-button"><LogOut size={15} /> Sign out</button>
               </div>
             )}
@@ -127,21 +136,23 @@ export default function Navbar() {
       </header>
       {menuOpen && (
         <div className="mobile-drawer" data-testid="mobile-drawer">
-          <form className="drawer-search" onSubmit={(e) => { onSearch(e); close(); }}>
+          {!IS_PLAY && <form className="drawer-search" onSubmit={(e) => { onSearch(e); close(); }}>
             <Search size={15} />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the shop" aria-label="Search the shop" />
-          </form>
+          </form>}
           {NAV.map((n) => <Link key={n.to} to={n.to} onClick={close}>{n.label}</Link>)}
           <hr />
-          {MARKET.map((n) => <Link key={n.to} to={n.to} onClick={close}>{n.label}</Link>)}
+          {MARKET.map((n) => n.href
+            ? <a key={n.href} href={n.href} onClick={close}>{n.label}</a>
+            : <Link key={n.to} to={n.to} onClick={close}>{n.label}</Link>)}
           <hr />
           {user ? (
             <>
               <Link to="/profile" onClick={close}>Profile</Link>
               {MARKETPLACE_ENABLED && <Link to="/orders" onClick={close}>Orders</Link>}
               <Link to="/instances" onClick={close}>My instances</Link>
-              <Link to="/dashboard" onClick={close} className={isAdmin ? "menu-admin" : undefined}>{isAdmin ? "Admin console" : "Dashboard"}</Link>
-              <Link to="/seller-studio" onClick={close}>Seller studio</Link>
+              {!IS_PLAY && <Link to="/dashboard" onClick={close} className={isAdmin ? "menu-admin" : undefined}>{isAdmin ? "Admin console" : "Dashboard"}</Link>}
+              {!IS_PLAY && <Link to="/seller-studio" onClick={close}>Seller studio</Link>}
               <button onClick={() => { logout(); close(); navigate("/"); }}>Sign out</button>
             </>
           ) : (

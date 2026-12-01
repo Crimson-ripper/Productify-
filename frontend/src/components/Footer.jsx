@@ -1,8 +1,53 @@
 import { Link } from "react-router-dom";
 import { OPEN_COOKIE_SETTINGS } from "@/components/CookieBanner";
 import { MARKETPLACE_ENABLED } from "@/lib/features";
+import { GZ_NAME, IS_PLAY, MAIN_URL, PLAY_URL } from "@/lib/site";
+
+const cookieSettings = () => window.dispatchEvent(new Event(OPEN_COOKIE_SETTINGS));
+
+// play.productifynow.com: gaming links only, plus where it comes from.
+function PlayFooter() {
+  return (
+    <footer data-testid="site-footer">
+      <div className="footer-grid">
+        <div>
+          <Link to="/" className="brand"><span className="brand-mark">{GZ_NAME[0]}</span><span>{GZ_NAME.toLowerCase()}<span className="brand-dot">.</span></span></Link>
+          <p className="footer-tag">Play your own PC games on a cloud GPU near you. Closed pilot, Windows only for now.</p>
+          <a className="footer-mail" href="mailto:support@productifynow.com">support@productifynow.com</a>
+        </div>
+        <div className="footer-col">
+          <h5>{GZ_NAME}</h5>
+          <Link to="/">Play</Link>
+          <Link to="/instances">My sessions</Link>
+          <Link to="/legal/contact">Contact</Link>
+        </div>
+        <div className="footer-col">
+          <h5>Productify</h5>
+          <a href={MAIN_URL}>Rent GPU compute</a>
+          <a href={`${MAIN_URL}/earn-with-hardware`}>Earn with hardware</a>
+          <a href={`${MAIN_URL}/faq`}>FAQ</a>
+        </div>
+        <div className="footer-col">
+          <h5>Legal</h5>
+          <Link to="/legal/privacy" data-testid="footer-privacy-link">Privacy</Link>
+          <Link to="/legal/terms" data-testid="footer-terms-link">Terms</Link>
+          <Link to="/legal/refunds" data-testid="footer-refunds-link">Refunds</Link>
+          <Link to="/legal/cookies" data-testid="footer-cookies-link">Cookies</Link>
+          <Link to="/legal/acceptable-use" data-testid="footer-aup-link">Acceptable use</Link>
+          <button type="button" className="footer-linkbtn" onClick={cookieSettings}>Cookie settings</button>
+        </div>
+      </div>
+      <div className="footer-bar">
+        <span>© {new Date().getFullYear()} {GZ_NAME} by Productify</span>
+        <span>play.productifynow.com</span>
+      </div>
+      <div className="footer-mark" aria-hidden="true">{GZ_NAME.toLowerCase()}</div>
+    </footer>
+  );
+}
 
 export default function Footer() {
+  if (IS_PLAY) return <PlayFooter />;
   return (
     <footer data-testid="site-footer">
       <div className="footer-grid">
@@ -32,7 +77,7 @@ export default function Footer() {
         <div className="footer-col">
           <h5>Compute</h5>
           <Link to="/rentals">GPU rentals</Link>
-          <Link to="/gamezone">Gamezone</Link>
+          {PLAY_URL ? <a href={PLAY_URL}>Gamezone</a> : <Link to="/gamezone">Gamezone</Link>}
           <Link to="/instances">My instances</Link>
         </div>
         <div className="footer-col">
@@ -48,7 +93,7 @@ export default function Footer() {
           <Link to="/legal/refunds" data-testid="footer-refunds-link">Refunds</Link>
           <Link to="/legal/cookies" data-testid="footer-cookies-link">Cookies</Link>
           <Link to="/legal/acceptable-use" data-testid="footer-aup-link">Acceptable use</Link>
-          <button type="button" className="footer-linkbtn" onClick={() => window.dispatchEvent(new Event(OPEN_COOKIE_SETTINGS))}>Cookie settings</button>
+          <button type="button" className="footer-linkbtn" onClick={cookieSettings}>Cookie settings</button>
         </div>
       </div>
       <div className="footer-bar">
