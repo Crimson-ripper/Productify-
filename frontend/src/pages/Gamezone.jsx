@@ -276,15 +276,15 @@ export default function Gamezone() {
   return (
     <>
       <SEO
-        title={IS_PLAY ? `${GZ_NAME} — Play your PC games on a cloud GPU` : "Gamezone — Play games on a rented GPU · Productify"}
+        title={IS_PLAY ? `${GZ_NAME} — Play your PC games on a cloud GPU` : `${GZ_NAME} — Play your PC games on a cloud GPU · Productify`}
         description="Rent a cloud gaming PC near you by the hour and play your own Steam or Epic games on it through PG Connect."
         path={IS_PLAY ? "/" : "/gamezone"}
       />
 
       <section className="page-hero gz-hero lp-hero">
         <figure className="lp-hero-fig"><img src="/img/og-veloren-horizon.jpg" width="1000" height="562" alt="Veloren, an open-source game: a voxel character overlooking mountains and a forest" /></figure>
-        <div className="eyebrow">{IS_PLAY ? GZ_NAME : "Gamezone"}</div>
-        <h1>{IS_PLAY ? GZ_TAGLINE : "Play on someone else's GPU"}</h1>
+        <div className="gz-brand">{GZ_NAME}</div>
+        <h1>{GZ_TAGLINE}</h1>
         <p>
           Pick a machine near you and play your own Steam or Epic games on it, streamed
           to your Windows PC through PG Connect. You pay by the hour in credits, only while

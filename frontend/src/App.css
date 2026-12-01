@@ -2141,3 +2141,4 @@ header.topbar,.footer-grid{border:0!important}
 .gz-modal-box h3{display:flex;align-items:center;gap:8px;margin:0 0 8px}
 @media (max-width:560px){.gz-play{padding:16px}.gz-field select{min-width:0;width:100%}.gz-picker-row .gz-field{flex:1}}
 .gz-idle{display:flex;align-items:center;gap:6px;margin:8px 0;padding:8px 10px;border:1px solid var(--line);background:var(--surface);font-size:14px}
+.lp-hero .gz-brand{grid-column:1;margin:0 0 18px;font:800 clamp(18px,1.6vw,24px)/1 "Archivo",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--lime)}
