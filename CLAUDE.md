@@ -145,5 +145,5 @@ Answers the user has already given. Don't ask these again; ask if circumstances 
   (tokens on `:root`), axios client in `frontend/src/lib/api.js`, per-page meta via `components/SEO.jsx`.
   Hosted on Vercel (`frontend/`, SPA fallback in `vercel.json`).
 - Backend: FastAPI in `backend/server.py`, MongoDB, deployed on Render.
-- Payments are simulated (checkout shows "Test mode"); no analytics tool is installed.
+- Payments are simulated (checkout shows "Test mode"). Analytics: GA4 (`REACT_APP_GA_ID` in `frontend/.env.production`), loaded only after cookie consent (`lib/analytics.js`, `CookieBanner.jsx`); events page_view, cta_click, waitlist_submit, provider_form_submit, form_success, form_error; UTM source/campaign saved with lead forms (`lib/attribution.js`).
 - Host agent: Productify Node v2 in the `Crimson-ripper/Productify-Node` repo (branch `v2/go-agent`).
