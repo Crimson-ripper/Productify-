@@ -12,5 +12,6 @@ export const SITE_URL = IS_PLAY ? PLAY_SITE_URL : MAIN_URL;
 // and the old /gamezone page go there. Unset, the main site keeps serving /gamezone itself.
 export const PLAY_URL = IS_PLAY ? "" : (process.env.REACT_APP_PLAY_URL || "").replace(/\/+$/, "");
 
-// Brand name for the gaming site; a new name is still to be decided.
-export const GZ_NAME = "Gamezone";
+// Brand for the gaming site (chosen 2026-12-01).
+export const GZ_NAME = "Limitless Play Cloud";
+export const GZ_TAGLINE = "Play your games anywhere, without limits.";

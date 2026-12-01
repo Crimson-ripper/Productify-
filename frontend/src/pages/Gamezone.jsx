@@ -5,7 +5,7 @@ import { api, money, getErrorMessage } from "@/lib/api";
 import { PLACEHOLDER_IMG, imgFallback } from "@/lib/image";
 import { useAuth } from "@/contexts/AuthContext";
 import SEO from "@/components/SEO";
-import { GZ_NAME, IS_PLAY } from "@/lib/site";
+import { GZ_NAME, GZ_TAGLINE, IS_PLAY } from "@/lib/site";
 import GamePackageUploader from "@/components/GamePackageUploader";
 import GamezonePlay from "@/components/GamezonePlay";
 import { toast } from "sonner";
@@ -283,8 +283,8 @@ export default function Gamezone() {
 
       <section className="page-hero gz-hero lp-hero">
         <figure className="lp-hero-fig"><img src="/img/og-veloren-horizon.jpg" width="1000" height="562" alt="Veloren, an open-source game: a voxel character overlooking mountains and a forest" /></figure>
-        <div className="eyebrow">Gamezone</div>
-        <h1>Play on someone else's GPU</h1>
+        <div className="eyebrow">{IS_PLAY ? GZ_NAME : "Gamezone"}</div>
+        <h1>{IS_PLAY ? GZ_TAGLINE : "Play on someone else's GPU"}</h1>
         <p>
           Pick a machine near you and play your own Steam or Epic games on it, streamed
           to your Windows PC through PG Connect. You pay by the hour in credits, only while
