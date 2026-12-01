@@ -67,6 +67,7 @@ mkdir -p /opt/heroic && curl -fsSL -o /opt/heroic/Heroic.AppImage \
 
 log "KIOSK FILES"
 install -m 755 /root/gamezone-game-watchdog /usr/local/bin/gamezone-game-watchdog
+install -m 755 /root/gamezone-refresh /usr/local/bin/gamezone-refresh
 install -d -o $PLAYER -g $PLAYER /home/$PLAYER/.config /home/$PLAYER/.config/openbox /home/$PLAYER/.config/sunshine
 cat > /home/$PLAYER/.config/openbox/rc.xml <<'EOF'
 <?xml version="1.0"?>
@@ -89,8 +90,8 @@ EOF
 # GPU paths off (else Big Picture is black: GLXBadPixmap). The session supplies the D-Bus bus.
 cat > /home/$PLAYER/.config/sunshine/apps.json <<'EOF'
 {"env":{},"apps":[
- {"name":"Steam","image-path":"steam.png","working-dir":"/home/player","detached":["/usr/games/steam -gamepadui -cef-disable-gpu -cef-disable-gpu-compositing"]},
- {"name":"Epic Games","working-dir":"/home/player","detached":["/opt/heroic/Heroic.AppImage --no-sandbox --fullscreen"]}
+ {"name":"Steam","image-path":"steam.png","working-dir":"/home/player","prep-cmd":[{"do":"/usr/local/bin/gamezone-refresh start","undo":"/usr/local/bin/gamezone-refresh stop"}],"detached":["/usr/games/steam -gamepadui -cef-disable-gpu -cef-disable-gpu-compositing"]},
+ {"name":"Epic Games","working-dir":"/home/player","prep-cmd":[{"do":"/usr/local/bin/gamezone-refresh start","undo":"/usr/local/bin/gamezone-refresh stop"}],"detached":["/opt/heroic/Heroic.AppImage --no-sandbox --fullscreen"]}
 ]}
 EOF
 chown -R $PLAYER:$PLAYER /home/$PLAYER/.config
@@ -116,13 +117,18 @@ P=player; PUID=$(id -u $P)
 BUS=$(nvidia-xconfig --query-gpu-info 2>/dev/null | awk '/PCI BusID/{print $4; exit}')
 nvidia-xconfig --virtual=${W}x${H} --depth=24 --allow-empty-initial-configuration --busid=$BUS -o /etc/X11/xorg.conf >/dev/null 2>&1
 sed -i '/UseDisplayDevice/d' /etc/X11/xorg.conf
+# 120 Hz (2026-12-02): no monitor means no EDID, so NVIDIA offers only 60 Hz modes. Add a
+# reduced-blanking 1920x1080@120 mode (cvt -r 1920 1080 120) and let the driver accept non-EDID
+# modes. Boot at 60 Hz; gamezone-refresh (Sunshine prep command) switches per stream.
+sed -i '/Section "Monitor"/a\    HorizSync 30-200\n    VertRefresh 30-150\n    Modeline "1920x1080_120" 285.25 1920 1968 2000 2080 1080 1083 1088 1144 +hsync -vsync' /etc/X11/xorg.conf
+sed -i '/Section "Device"/a\    Option "ModeValidation" "AllowNonEdidModes, NoMaxPClkCheck, NoEdidMaxPClkCheck, NoHorizSyncCheck, NoVertRefreshCheck"' /etc/X11/xorg.conf
 modprobe uinput; udevadm trigger --subsystem-match=misc; chgrp input /dev/uinput; chmod 660 /dev/uinput
 mkdir -p /run/user/$PUID; chown $P: /run/user/$PUID; chmod 700 /run/user/$PUID
 # -ac: only local sockets (-nolisten tcp); the only local users are root and the player.
 Xorg :0 -config /etc/X11/xorg.conf -noreset -nolisten tcp -ac +extension GLX vt7 > /var/log/gamezone-xorg.out 2>&1 &
 for i in $(seq 1 30); do DISPLAY=:0 xdpyinfo >/dev/null 2>&1 && break; sleep 1; done
 OUT=$(DISPLAY=:0 xrandr --query | awk '/ connected/{print $1; exit}')
-DISPLAY=:0 xrandr --output "$OUT" --mode ${W}x${H} --pos 0x0 2>/dev/null || DISPLAY=:0 xrandr -s ${W}x${H}
+DISPLAY=:0 xrandr --output "$OUT" --mode ${W}x${H} --rate 60 --pos 0x0 2>/dev/null || DISPLAY=:0 xrandr -s ${W}x${H}
 # Full-screen Vulkan/Proton games flip straight to the display and Sunshine's X11 capture saw only
 # black (Witcher 3 on the T4, 2026-11-27: sound, no picture). Keep every frame in the captured buffer.
 DISPLAY=:0 nvidia-settings -a AllowFlipping=0 >/dev/null 2>&1

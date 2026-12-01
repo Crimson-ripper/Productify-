@@ -1,0 +1,10 @@
+#!/bin/bash
+# Gamezone (2026-12-02): match the virtual display's refresh rate to the player's stream.
+# Run by Sunshine as each app's prep command: "gamezone-refresh start" when a stream starts
+# (Sunshine sets SUNSHINE_CLIENT_FPS), "gamezone-refresh stop" when it ends. 120 Hz only for
+# players who asked for 90 FPS or more; everyone else stays at 60 Hz so the GPU doesn't render
+# frames nobody sees.
+OUT=$(xrandr --query | awk '/ connected/{print $1; exit}')
+RATE=60
+if [ "${1:-}" = "start" ] && [ "${SUNSHINE_CLIENT_FPS:-60}" -ge 90 ] 2>/dev/null; then RATE=120; fi
+xrandr --output "$OUT" --mode 1920x1080 --rate "$RATE" 2>/dev/null || true
