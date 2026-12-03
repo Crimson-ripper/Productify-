@@ -4,6 +4,9 @@
 // (credited, hotlinked from the store) or the CC-licensed screenshots already in public/img;
 // "tested" only for games we played ourselves in the pilot. Takedown requests: legal@productifynow.com.
 
+// Games with RTX (ray tracing) settings get a bright warning: our machines don't support RTX yet.
+// `rtx` is the fix shown under it.
+
 // Epic Support-A-Creator code. Leave empty until Epic approves the application; Epic links then carry it.
 export const EPIC_CREATOR_CODE = "";
 
@@ -40,6 +43,7 @@ export const GAME_GUIDES = [
     stores: [steam(292030)], image: steamImg(292030, "The Witcher 3: Wild Hunt"),
     about: "A story-driven open-world RPG: you play Geralt of Rivia, a monster hunter searching for his adopted daughter.",
     ourTest: "Played in our pilot in its DirectX 11 mode.",
+    rtx: "You can still play The Witcher 3: change the anti-aliasing option and turn off the RTX (ray tracing) settings in the game's graphics menu.",
     tips: ["In the game's launcher, pick DirectX 11 before you press Play.", "Saves go to Steam Cloud, so you can carry on in your next session."],
   },
   {
@@ -55,7 +59,8 @@ export const GAME_GUIDES = [
     genre: "Open-world action RPG", price: "Paid", status: "should",
     stores: [steam(1091500)], image: steamImg(1091500, "Cyberpunk 2077"),
     about: "A first-person open-world RPG set in Night City, a megacity obsessed with power and body modification.",
-    tips: ["It is a heavy game: pick a machine with a fast GPU such as an RTX 4090.", "Saves go to Steam Cloud, so you can carry on in your next session."],
+    rtx: "Turn off ray tracing and path tracing in the game's graphics settings before you play.",
+    tips: ["It is a heavy game: pick a machine with a fast GPU.", "Saves go to Steam Cloud, so you can carry on in your next session."],
   },
   {
     slug: "stardew-valley", title: "Stardew Valley", publisher: "ConcernedApe",

@@ -49,6 +49,7 @@ export default function GameGuides() {
                   <div className="gzg-card-body">
                     <h3>{g.title}</h3>
                     <div className="gzg-meta">{g.genre} · {g.price}</div>
+                    {g.rtx && <div className="gzg-rtx-tag">RTX not supported yet</div>}
                   </div>
                 </Link>
               ))}

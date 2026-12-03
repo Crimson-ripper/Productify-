@@ -33,6 +33,12 @@ export default function GameGuide({ slug: slugProp }) {
             <h1>{guide.title}</h1>
             <div className="gzg-meta">{guide.genre} · {guide.publisher} · {guide.price}</div>
             <p className="gzg-about">{guide.about}</p>
+            {guide.rtx && (
+              <div className="gzg-rtx" role="note">
+                <strong>RTX not supported yet</strong>
+                <span>{guide.rtx}</span>
+              </div>
+            )}
           </div>
           <figure className="gzg-page-art">
             <GuideArt guide={guide} big />
