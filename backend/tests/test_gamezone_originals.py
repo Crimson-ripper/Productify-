@@ -1,0 +1,345 @@
+"""Gamezone Originals: money rules, zip checks, uploads/review, votes, sales, promo minutes and
+settling a session. No network/DB."""
+
+import asyncio
+import io
+import os
+import unittest
+import zipfile
+from datetime import datetime, timedelta, timezone
+
+os.environ.setdefault("MONGO_URL", "mongodb://127.0.0.1:1")
+os.environ.setdefault("DB_NAME", "productify_test")
+os.environ.setdefault("JWT_SECRET", "test-secret")
+os.environ.setdefault("ADMIN_EMAIL", "admin@example.com")
+os.environ.setdefault("ADMIN_PASSWORD", "x")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+import server  # noqa: E402
+from gamezone import originals as gzo  # noqa: E402
+
+_MISSING = object()
+
+
+def _get(doc, key):
+    cur = doc
+    for part in key.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return _MISSING
+        cur = cur[part]
+    return cur
+
+
+def _match(doc, query):
+    for k, v in query.items():
+        have = _get(doc, k)
+        have = None if have is _MISSING else have
+        if isinstance(v, dict) and any(op.startswith("$") for op in v):
+            if "$in" in v and have not in v["$in"]:
+                return False
+            if "$ne" in v and have == v["$ne"]:
+                return False
+            if "$gte" in v and (have is None or have < v["$gte"]):
+                return False
+        elif have != v:
+            return False
+    return True
+
+
+def _set(doc, key, value):
+    parts = key.split(".")
+    for part in parts[:-1]:
+        doc = doc.setdefault(part, {})
+    doc[parts[-1]] = value
+
+
+class _Cursor:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def sort(self, *a, **k):
+        return self
+
+    async def to_list(self, n):
+        return [dict(r) for r in self.rows[:n]]
+
+
+class _Coll:
+    def __init__(self, rows=None):
+        self.rows = rows or []
+
+    async def find_one(self, query, projection=None, sort=None):
+        rows = [r for r in self.rows if _match(r, query)]
+        if sort:
+            rows.sort(key=lambda r: r.get(sort[0][0]) or "", reverse=sort[0][1] < 0)
+        return dict(rows[0]) if rows else None
+
+    def find(self, query, projection=None):
+        return _Cursor([r for r in self.rows if _match(r, query)])
+
+    async def insert_one(self, doc):
+        self.rows.append(dict(doc))
+
+    async def count_documents(self, query):
+        return sum(1 for r in self.rows if _match(r, query))
+
+    async def delete_one(self, query):
+        for i, r in enumerate(self.rows):
+            if _match(r, query):
+                del self.rows[i]
+                return
+
+    async def update_one(self, query, update, upsert=False):
+        for r in self.rows:
+            if _match(r, query):
+                for k, v in update.get("$set", {}).items():
+                    _set(r, k, v)
+                for k, v in update.get("$inc", {}).items():
+                    cur = _get(r, k)
+                    _set(r, k, (0 if cur is _MISSING else cur) + v)
+                return type("R", (), {"modified_count": 1})()
+        if upsert:
+            self.rows.append({**query, **update.get("$set", {})})
+        return type("R", (), {"modified_count": 0})()
+
+
+class _DB:
+    def __init__(self):
+        for name in ("originals", "original_votes", "original_purchases", "original_promo_claims", "original_reports",
+                     "originals_ledger", "originals_settings", "instances", "gz_bad_machines"):
+            setattr(self, name, _Coll())
+        self.users = _Coll([
+            {"id": "dev", "name": "Dev", "email": "d@example.com", "email_verified": True, "compute_credits": 20.0},
+            {"id": "p1", "name": "Player", "email": "p@example.com", "email_verified": True, "compute_credits": 5.0},
+            {"id": "p0", "name": "Broke", "email": "b@example.com", "email_verified": True, "compute_credits": 0.0},
+        ])
+
+
+def _game(**kw):
+    g = {"id": "og-1", "slug": "star-garden", "title": "Star Garden", "tagline": "", "description": "A calm game about stars.",
+         "genre": "Puzzle", "tags": [], "developer_id": "dev", "developer_name": "Dev", "status": "approved",
+         "builds": {"windows": {"key": "originals/og-1/builds/windows-a.zip", "exe": "Star/Star.exe", "size": 10}},
+         "cover_key": "originals/og-1/media/0123456789abcdef.png", "screenshot_keys": [],
+         "likes": 0, "dislikes": 0, "play_seconds": 0, "plays": 0, "promo_minutes": 0, "promo_balance": 0.0,
+         "monetized": False, "price": 0.0, "approved_at": "2026-12-03T00:00:00+00:00"}
+    g.update(kw)
+    return g
+
+
+def _zip(files: dict) -> io.BytesIO:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    buf.seek(0)
+    return buf
+
+
+class RulesTests(unittest.TestCase):
+    def test_sale_split_is_90_10(self):
+        self.assertEqual(gzo.split_sale(10), (9.0, 1.0))
+
+    def test_settle_promo_then_player_then_share(self):
+        s = gzo.settle(cost=0.80, promo_reserved=0.30, monetized=True, play_share=0.05)
+        self.assertEqual((s["promo_cost"], s["player_cost"], s["promo_refund"]), (0.30, 0.50, 0.0))
+        self.assertEqual(s["dev_play_share"], 0.025)
+        short = gzo.settle(cost=0.10, promo_reserved=0.30, monetized=False, play_share=0.05)
+        self.assertEqual((short["promo_cost"], short["player_cost"], short["promo_refund"], short["dev_play_share"]), (0.10, 0.0, 0.20, 0.0))
+
+    def test_monetize_needs_100_hours(self):
+        self.assertFalse(gzo.can_monetize(99.9 * 3600))
+        self.assertTrue(gzo.can_monetize(100 * 3600))
+
+    def test_exe_path_stays_inside(self):
+        self.assertEqual(gzo.clean_exe_path("\\Game\\./Game.exe"), "Game/Game.exe")
+        for bad in ("", "../x.exe", "a/../../b"):
+            with self.assertRaises(ValueError):
+                gzo.clean_exe_path(bad)
+
+    def test_inspect_zip_over_range_reads(self):
+        data = _zip({"Star/Star.exe": b"MZ" + b"x" * 100, "Star/data.pak": b"y" * 50}).getvalue()
+        reads = []
+
+        def fetch(a, b):
+            reads.append((a, b))
+            return data[a:b + 1]
+
+        info = gzo.inspect_zip(io.BufferedReader(gzo.RangeReader(len(data), fetch)), "Star/Star.exe", "windows")
+        self.assertTrue(info["ok"] and info["exe_found"])
+        self.assertEqual(info["programs"], ["Star/Star.exe"])
+        missing = gzo.inspect_zip(_zip({"a.txt": b"1"}), "Star/Star.exe", "windows")
+        self.assertFalse(missing["ok"])
+        with self.assertRaises(ValueError):
+            gzo.inspect_zip(io.BytesIO(b"not a zip"), "x", "linux")
+
+    def test_prepare_script_quotes_and_proton(self):
+        win = gzo.prepare_script("https://r2.example/b.zip?X-Amz=1&y=2", "windows", "My Game/Run It.exe")
+        self.assertIn("'https://r2.example/b.zip?X-Amz=1&y=2'", win)
+        self.assertIn("'My Game/Run It.exe'", win)
+        self.assertIn("umu-run wineboot", win)
+        self.assertTrue(win.rstrip().endswith("echo GZ_ORIGINAL_READY"))
+        self.assertNotIn("umu", gzo.prepare_script("https://x/b.zip", "linux", "game.x86_64").split("gamezone-original <<")[0])
+
+
+class _Base(unittest.TestCase):
+    user = {"id": "p1", "name": "Player", "role": "buyer", "email_verified": True}
+
+    def setUp(self):
+        self.db = _DB()
+        self._orig = (server.db, server.spawn, server.generate_r2_presigned_upload, server._r2_size)
+        server.db = self.db
+        server.spawn = lambda coro: coro.close()
+        server.generate_r2_presigned_upload = lambda key, ctype, expires_in=0: f"https://r2.example/{key}?sig"
+        server._r2_size = lambda key: 1234
+        server.app.dependency_overrides[server.current_user] = lambda: self.user
+        server.app.dependency_overrides[server.optional_user] = lambda: self.user
+        self.c = TestClient(server.app)
+
+    def tearDown(self):
+        server.db, server.spawn, server.generate_r2_presigned_upload, server._r2_size = self._orig
+        server.app.dependency_overrides.clear()
+
+    def as_user(self, uid, role="buyer"):
+        self.user = {"id": uid, "name": uid, "role": role, "email_verified": True}
+
+
+class StudioTests(_Base):
+    def test_upload_flow_and_review(self):
+        self.as_user("dev")
+        g = self.c.post("/api/originals", json={"title": "Star Garden", "description": "A calm game about growing stars."}).json()["game"]
+        self.assertEqual((g["status"], g["slug"]), ("draft", "star-garden"))
+        self.assertEqual(self.c.post(f"/api/originals/{g['id']}/submit").status_code, 400)  # no cover or build yet
+        up = self.c.post(f"/api/originals/{g['id']}/upload", json={"kind": "windows", "filename": "star.zip", "size": 10}).json()
+        self.assertTrue(up["key"].startswith(f"originals/{g['id']}/builds/windows-"))
+        bad = self.c.post(f"/api/originals/{g['id']}/files", json={"kind": "windows", "key": up["key"], "exe": "../evil.exe"})
+        self.assertEqual(bad.status_code, 400)
+        self.c.post(f"/api/originals/{g['id']}/files", json={"kind": "windows", "key": up["key"], "exe": "Star/Star.exe"})
+        img = self.c.post(f"/api/originals/{g['id']}/upload", json={"kind": "cover", "filename": "c.png", "size": 10, "content_type": "image/png"}).json()
+        self.c.post(f"/api/originals/{g['id']}/files", json={"kind": "cover", "key": img["key"]})
+        self.assertEqual(self.c.post(f"/api/originals/{g['id']}/submit").json()["game"]["status"], "pending_review")
+        self.assertEqual(self.c.get("/api/originals").json()["games"], [])  # not public before approval
+        self.assertEqual(self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve"}).status_code, 403)
+        self.as_user("admin", role="admin")
+        self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve"})
+        self.assertEqual([x["slug"] for x in self.c.get("/api/originals").json()["games"]], ["star-garden"])
+        self.as_user("dev")  # an edit sends it back to draft, hidden until approved again
+        self.c.put(f"/api/originals/{g['id']}", json={"title": "Star Garden", "description": "Now with comets and more stars."})
+        self.assertEqual(self.c.get("/api/originals").json()["games"], [])
+
+    def test_others_cannot_edit(self):
+        self.db.originals.rows.append(_game())
+        self.assertEqual(self.c.put("/api/originals/og-1", json={"title": "Mine now"}).status_code, 404)
+
+    def test_monetize_after_100_hours(self):
+        self.db.originals.rows.append(_game(play_seconds=50 * 3600))
+        self.as_user("dev")
+        self.assertEqual(self.c.post("/api/originals/og-1/monetize", json={"price": 4}).status_code, 409)
+        self.db.originals.rows[0]["play_seconds"] = 100 * 3600
+        g = self.c.post("/api/originals/og-1/monetize", json={"price": 4}).json()["game"]
+        self.assertTrue(g["monetized"])
+        self.assertEqual(g["price"], 4.0)
+
+    def test_promo_deposit_and_withdraw(self):
+        self.db.originals.rows.append(_game())
+        self.as_user("dev")
+        self.assertEqual(self.c.post("/api/originals/og-1/promo", json={"minutes": 25}).status_code, 400)
+        self.c.post("/api/originals/og-1/promo", json={"minutes": 20})
+        g = self.c.post("/api/originals/og-1/promo/deposit", json={"amount": 5}).json()["game"]
+        self.assertEqual((g["promo_minutes"], g["promo_balance"]), (20, 5.0))
+        self.assertEqual(self.db.users.rows[0]["compute_credits"], 15.0)
+        self.assertEqual(self.c.post("/api/originals/og-1/promo/withdraw", json={"amount": 6}).status_code, 409)
+        self.c.post("/api/originals/og-1/promo/withdraw", json={"amount": 2})
+        self.assertEqual(self.db.users.rows[0]["compute_credits"], 17.0)
+
+
+class PlayerTests(_Base):
+    def test_vote_needs_a_session_and_counts_once(self):
+        self.db.originals.rows.append(_game())
+        self.assertEqual(self.c.post("/api/originals/og-1/vote", json={"value": 1}).status_code, 403)
+        self.db.instances.rows.append({"id": "gs-1", "original_id": "og-1", "user_id": "p1", "started_at": "2026-12-03T00:00:00+00:00"})
+        self.c.post("/api/originals/og-1/vote", json={"value": 1})
+        self.c.post("/api/originals/og-1/vote", json={"value": 1})
+        self.assertEqual((self.db.originals.rows[0]["likes"], self.db.originals.rows[0]["dislikes"]), (1, 0))
+        r = self.c.post("/api/originals/og-1/vote", json={"value": -1}).json()
+        self.assertEqual((r["likes"], r["dislikes"]), (0, 1))
+        self.as_user("dev")
+        self.assertEqual(self.c.post("/api/originals/og-1/vote", json={"value": 1}).status_code, 403)
+
+    def test_buy_paid_game_records_held_90_percent(self):
+        self.db.originals.rows.append(_game(monetized=True, price=4.0))
+        self.assertFalse(self.c.get("/api/originals/star-garden").json()["viewer"]["owned"])
+        self.assertTrue(self.c.post("/api/originals/og-1/buy").json()["owned"])
+        self.assertEqual(self.db.users.rows[1]["compute_credits"], 1.0)
+        sale = self.db.originals_ledger.rows[0]
+        self.assertEqual((sale["type"], sale["amount"], sale["status"], sale["developer_id"]), ("sale", 3.6, "held", "dev"))
+        self.c.post("/api/originals/og-1/buy")  # already owned: no second charge
+        self.assertEqual(self.db.users.rows[1]["compute_credits"], 1.0)
+        self.assertTrue(self.c.get("/api/originals/star-garden").json()["viewer"]["owned"])
+
+
+class SessionTests(_Base):
+    def _start(self, uid, **game):
+        self.db.originals.rows[:] = [_game(**game)]
+        self.as_user(uid)
+        return asyncio.run(server.originals_start("og-1", self.user, hourly_price=1.20))
+
+    def test_paid_game_needs_purchase_or_promo(self):
+        with self.assertRaises(server.HTTPException) as e:
+            self._start("p1", monetized=True, price=4.0)
+        self.assertEqual(e.exception.status_code, 402)
+        s = self._start("p1", monetized=True, price=4.0, promo_minutes=15, promo_balance=10.0)
+        self.assertEqual((s["promo_reserved"], s["promo_only"], s["original_platform"]), (0.3, True, "windows"))
+        self.assertEqual(self.db.originals.rows[0]["promo_balance"], 9.7)
+
+    def test_free_game_promo_for_player_without_credits(self):
+        s = self._start("p0", promo_minutes=30, promo_balance=0.4)  # deposit smaller than 30 minutes
+        self.assertEqual((s["promo_reserved"], s["promo_only"]), (0.4, True))
+        with self.assertRaises(server.HTTPException):
+            self._start("p0")  # no promo, no credits
+        self.assertFalse(self._start("p1", promo_minutes=15, promo_balance=5)["promo_only"])  # has credits: plays on after
+
+    def test_promo_once_per_visitor(self):
+        self.db.original_promo_claims.rows.append({"original_id": "og-1", "user_id": "p1", "session_id": "gs-0"})
+        self.assertEqual(self._start("p1", promo_minutes=15, promo_balance=5)["promo_reserved"], 0.0)
+
+    def test_finish_settles_promo_share_and_hours(self):
+        self.db.originals.rows.append(_game(monetized=True, price=0.0, promo_balance=0.0))
+        inst = {"id": "gs-1", "kind": "game", "provider": "node", "status": "running", "user_id": "p1",
+                "original_id": "og-1", "original_developer_id": "dev", "promo_reserved": 0.30, "hourly_price": 1.2}
+        self.db.instances.rows.append(dict(inst))
+        now = datetime.now(timezone.utc).isoformat()
+        charged = asyncio.run(server.finish_instance(inst, 3600, 1.20, now, reason="test", destroy=False))
+        self.assertEqual(charged, 1.20)  # finish_instance returns the session's cost
+        self.assertEqual(self.db.users.rows[1]["compute_credits"], round(5.0 - 0.90, 4))
+        ledger = {r["type"]: r["amount"] for r in self.db.originals_ledger.rows}
+        self.assertEqual(ledger, {"promo_play": -0.3, "play_share": 0.045})
+        self.assertEqual((self.db.originals.rows[0]["play_seconds"], self.db.originals.rows[0]["plays"]), (3600, 1))
+
+    def test_developer_play_does_not_count(self):
+        self.db.originals.rows.append(_game())
+        inst = {"id": "gs-2", "kind": "game", "provider": "node", "status": "running", "user_id": "dev",
+                "original_id": "og-1", "promo_reserved": 0.0, "hourly_price": 1.0}
+        self.db.instances.rows.append(dict(inst))
+        asyncio.run(server.finish_instance(inst, 1800, 0.5, datetime.now(timezone.utc).isoformat(), reason="t", destroy=False))
+        self.assertEqual(self.db.originals.rows[0]["play_seconds"], 0)
+
+    def test_promo_only_session_ends_when_minutes_are_used(self):
+        start = (datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat()
+        self.db.originals.rows.append(_game())
+        self.db.instances.rows.append({"id": "gs-3", "kind": "game", "provider": "vast", "status": "running", "user_id": "p0",
+                                       "original_id": "og-1", "promo_reserved": 0.30, "promo_only": True,
+                                       "hourly_price": 1.2, "started_at": start, "total_runtime_seconds": 0, "cost_accumulated": 0})
+        orig = server.gamezone_idle_check
+        server.gamezone_idle_check = lambda inst, now: asyncio.sleep(0)
+        try:
+            asyncio.run(server.gamezone_session_limit())
+        finally:
+            server.gamezone_idle_check = orig
+        row = self.db.instances.rows[0]
+        self.assertEqual((row["status"], row["end_reason"]), ("terminated", "the free play time ended"))
+        self.assertEqual(self.db.users.rows[2]["compute_credits"], 0.0)  # the visitor paid nothing
+
+
+if __name__ == "__main__":
+    unittest.main()

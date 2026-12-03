@@ -2210,3 +2210,87 @@ header.topbar,.footer-grid{border:0!important}
 .gzg-rtx strong{font:800 clamp(22px,2.2vw,28px)/1 'Archivo',sans-serif;font-stretch:75%;text-transform:uppercase}
 .gzg-rtx span{font-size:16px;font-weight:600;line-height:1.45}
 .gzg-rtx-tag{display:inline-block;margin-top:10px;padding:4px 8px;background:#ff5a1f;color:#140700;font:800 12px 'Archivo',sans-serif;text-transform:uppercase;letter-spacing:.04em}
+
+/* Gamezone Originals (/originals, /originals/<slug>, /originals/studio): same dark look as the game pages. */
+.gzo-muted{color:var(--gzg-fg2,#b9bbb5)}
+.gzo-cta{margin-top:26px;font:700 16px 'Archivo',sans-serif;padding:14px 22px}
+.gzg a.gzo-cta{color:#0a0a0b}
+.gzo-sort{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 22px}
+.gzo-sort button{padding:10px 16px;border:0;background:var(--gzg-card);color:var(--gzg-fg);font:700 14px 'Archivo',sans-serif;cursor:pointer}
+.gzo-sort button.on{background:var(--lime);color:#0a0a0b}
+.gzo-empty{background:var(--gzg-card);padding:clamp(24px,3vw,40px)}
+.gzo-empty h2{margin:0 0 8px;font:800 28px/1 'Archivo',sans-serif;font-stretch:75%;text-transform:uppercase}
+.gzo-card-foot{display:flex;justify-content:space-between;margin-top:10px;font:700 14px 'Archivo',sans-serif}
+.gzo-card-foot span{display:inline-flex;align-items:center;gap:5px}
+.gzo-free{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:4px 8px;background:var(--lime);color:#0a0a0b;font:800 12px 'Archivo',sans-serif;text-transform:uppercase}
+.gzo-free.big{display:flex;padding:10px 12px;font-size:14px;text-transform:none}
+.gzo-title{font:800 clamp(40px,5vw,72px)/.95 'Archivo',sans-serif;font-stretch:62%;text-transform:uppercase}
+.gzo-preview{padding:10px 14px;background:#3a2f12;color:#ffe7a3;font-weight:600}
+.gzo-rate{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:22px}
+.gzo-rate button{display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border:0;background:var(--gzg-card);color:var(--gzg-fg);font:700 15px 'Archivo',sans-serif;cursor:pointer}
+.gzo-rate button:disabled{opacity:.5;cursor:not-allowed}
+.gzo-rate button.on{background:var(--lime);color:#0a0a0b}
+.gzo-rate button.on.bad{background:#c0574b;color:#fff}
+.gzo-price{margin:4px 0 14px;font:800 34px/1 'Archivo',sans-serif;color:var(--lime)}
+.gzo-price small{margin-left:8px;font:500 14px var(--font-body);color:var(--gzg-fg2)}
+.gzo-actions{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.gzg .gzo-buy{background:var(--gzg-tile);color:var(--gzg-fg);border:0;font:700 16px 'Archivo',sans-serif;padding:14px 22px}
+.gzo-desc{white-space:pre-line}
+.gzo-tags{display:flex;flex-wrap:wrap;gap:6px}
+.gzo-tags span{padding:4px 9px;background:var(--gzg-tile);font-size:13px}
+.gzo-shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-top:14px}
+.gzo-shots img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:var(--gzg-tile)}
+.gzo-report{display:inline-flex;align-items:center;gap:5px;padding:0;border:0;background:none;color:var(--gzg-fg2);text-decoration:underline;cursor:pointer;font:inherit}
+.gzo-studio-hero{padding-top:28px}
+.gzo-new{margin-bottom:14px;font:700 16px 'Archivo',sans-serif;padding:14px 22px}
+.gzg .gzg-box+.gzg-box,.gzo-game{margin-top:12px}
+.gzo-game-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;width:100%;padding:0;border:0;background:none;color:var(--gzg-fg);text-align:left;cursor:pointer;font:inherit}
+.gzo-game-head b{font:800 22px 'Archivo',sans-serif}
+.gzo-status{padding:4px 9px;font:800 12px 'Archivo',sans-serif;text-transform:uppercase;background:#2b2e34}
+.gzo-status.s-approved{background:var(--lime);color:#0a0a0b}
+.gzo-status.s-pending_review{background:#3a2f12;color:#ffe7a3}
+.gzo-status.s-rejected,.gzo-status.s-removed{background:#5a2323;color:#ffd9d4}
+.gzo-editor h4{display:flex;align-items:center;gap:8px;margin:26px 0 8px;font:800 18px 'Archivo',sans-serif;text-transform:uppercase}
+.gzo-notes{padding:12px 14px;background:#3a2f12;color:#ffe7a3}
+.gzo-form{display:grid;gap:12px}
+.gzo-form label{display:grid;gap:6px;font-size:14px;color:var(--gzg-fg2)}
+.gzo-form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.gzg input,.gzg textarea,.gzg select{box-sizing:border-box;width:100%;padding:11px 12px;border:0;background:var(--gzg-tile);color:var(--gzg-fg);font:16px var(--font-body)}
+.gzg input[type=file]{padding:8px}
+.gzg input[type=checkbox]{width:auto}
+.gzg input:focus-visible,.gzg textarea:focus-visible,.gzg select:focus-visible,.gzg button:focus-visible{outline:2px solid var(--lime);outline-offset:1px}
+.gzo-form .primary-button{justify-self:start}
+.gzo-build{margin-top:10px;padding:14px;background:var(--gzg-tile)}
+.gzo-build-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:8px}
+.gzo-build-head b a{color:var(--lime)}
+.gzo-upload{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;margin-top:8px}
+.gzo-upload:has(> :nth-child(3):last-child){grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+.gzo-upload:not(:has(> :nth-child(3))){grid-template-columns:minmax(0,1fr) auto}
+.gzg .gzo-upload .secondary-button,.gzg .gzo-row .secondary-button,.gzg .gzo-review .secondary-button{background:#2b2e34;color:var(--gzg-fg);border:0}
+.gzo-x{display:inline-grid;place-items:center;width:30px;height:30px;border:0;background:#2b2e34;color:var(--gzg-fg);cursor:pointer}
+.gzo-scan{display:grid;gap:3px;margin:6px 0;padding:10px 12px;font-size:13px;background:#1b2a14}
+.gzo-scan.bad{background:#3a1717}
+.gzo-scan .warn{color:#ffb4a8}
+.gzo-scan code{font-size:11px;word-break:break-all;color:var(--gzg-fg2)}
+.gzo-media{display:flex;flex-wrap:wrap;gap:8px}
+.gzo-media img{width:180px;aspect-ratio:16/9;object-fit:cover;display:block}
+.gzo-shot{position:relative}
+.gzo-shot .gzo-x{position:absolute;top:4px;right:4px}
+.gzo-submit{display:grid;gap:10px;margin-top:22px;padding:16px;background:var(--gzg-tile);box-shadow:inset 4px 0 0 var(--lime)}
+.gzo-submit .primary-button{justify-self:start}
+.gzo-check{display:flex;gap:10px;align-items:flex-start}
+.gzo-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.gzo-row input,.gzo-row select{width:auto;min-width:130px}
+.gzo-bar{height:10px;background:var(--gzg-tile)}
+.gzo-bar span{display:block;height:100%;background:var(--lime)}
+.gzo-earnings table{width:100%;border-collapse:collapse;font-size:14px}
+.gzo-earnings td{padding:7px 4px;border-top:1px solid #2b2e34}
+.gzo-earnings td.num{text-align:right;font-variant-numeric:tabular-nums}
+.gzo-review{margin-bottom:12px;box-shadow:inset 4px 0 0 #ffb020}
+.gzo-review h2{display:flex;align-items:center;gap:8px}
+.gzo-review-item{margin-top:12px;padding:14px;background:var(--gzg-tile)}
+.gz-original-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:14px 16px;background:var(--gz-tile-on,#2b2e34);box-shadow:inset 4px 0 0 var(--lime)}
+.gz-original-banner b{display:block;font:800 22px 'Archivo',sans-serif}
+.gz-original-label{display:block;color:var(--lime);font:800 12px 'Archivo',sans-serif;text-transform:uppercase;letter-spacing:.04em}
+.gz-original-free{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-weight:700;color:var(--lime)}
+@media (max-width:640px){.gzo-form-row,.gzo-upload,.gzo-upload:not(:has(> :nth-child(3))){grid-template-columns:1fr}}

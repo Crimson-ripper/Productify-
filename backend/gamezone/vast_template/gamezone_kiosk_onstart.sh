@@ -214,6 +214,9 @@ EOF
 # running Steam blanked its window (2026-11-09).
 APPS='{"env":{},"apps":[{"name":"Steam","image-path":"steam.png","detached":["/usr/games/steam -gamepadui -fulldesktopres"]}'
 [ -x /opt/heroic/Heroic.AppImage ] && APPS="$APPS"',{"name":"Epic Games","detached":["/opt/heroic/Heroic.AppImage --no-sandbox --fullscreen"]}'
+# 2026-12-03 Gamezone Originals: the backend unpacks an uploaded game and writes this launcher before
+# billing starts (gamezone/originals.py); "cmd" so the stream ends when the game quits.
+APPS="$APPS"',{"name":"Original","cmd":"/usr/local/bin/gamezone-original"}'
 echo "$APPS]}" > "$SUNCONF/apps.json"
 chown -R "$PLAYER:$PLAYER" "$SUNCONF"
 SUNBIN=$(command -v sunshine || ls /usr/bin/sunshine* 2>/dev/null | head -1)

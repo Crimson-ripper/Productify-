@@ -41,6 +41,7 @@ import vast_market
 import gamezone.geo as pfy_geo
 import machine_rules
 from gamezone import vast_play as gz_play
+from gamezone import originals as gzo
 from gamezone import (
     GameCreateInput,
     GameUpdatePriceInput,
@@ -4014,18 +4015,24 @@ async def finish_instance(inst: dict, total_sec: int, accum_cost: float, now_iso
             await host_tunnel_manager.send_rpc(rental_id, action="destroy_pod", payload={"instance_id": inst["id"]}, timeout=10.0)
         except Exception as e:
             logger.warning(f"Could not destroy pod on host: {e}")
-    if final_cost > 0:
-        await db.users.update_one({"id": inst.get("user_id")}, {"$inc": {"compute_credits": -final_cost}})
+    charge = final_cost
+    if inst.get("original_id"):  # Gamezone Originals: free promo minutes and the developer's share
+        try:
+            charge = await originals_settle(inst, total_sec, final_cost)
+        except Exception as e:
+            logger.warning(f"original settle failed for {inst['id']}: {e}")
+    if charge > 0:
+        await db.users.update_one({"id": inst.get("user_id")}, {"$inc": {"compute_credits": -charge}})
         seller_id = inst.get("seller_id")
         seller = await db.users.find_one({"id": seller_id}) if seller_id else None
         if seller:
             from currency_engine import get_commission_rate
             fee_rate = get_commission_rate(seller.get("seller_tier"))
-            await db.users.update_one({"id": seller_id}, {"$inc": {"balance": round(final_cost * (1.0 - fee_rate), 4)}})
+            await db.users.update_one({"id": seller_id}, {"$inc": {"balance": round(charge * (1.0 - fee_rate), 4)}})
     renter = await db.users.find_one({"id": inst.get("user_id")}, {"_id": 0, "email": 1, "name": 1, "compute_credits": 1})
     if renter and renter.get("email"):
         spawn(emailer.instance_stopped(renter["email"], renter.get("name", "there"), inst.get("gpu") or "GPU",
-                                       total_sec, final_cost, reason, renter.get("compute_credits")))
+                                       total_sec, charge, reason, renter.get("compute_credits")))
     return final_cost
 
 
@@ -4047,7 +4054,7 @@ async def spendable_credits(user_id: str) -> float:
     renter = await db.users.find_one({"id": user_id}) or {}
     now = datetime.now(timezone.utc)
     running = await db.instances.find({"user_id": user_id, "status": "running"}, {"_id": 0}).to_list(100)
-    return float(renter.get("compute_credits", 0.0)) - sum(_live_usage(i, now)[1] for i in running)
+    return float(renter.get("compute_credits", 0.0)) - sum(_player_live_cost(i, _live_usage(i, now)[1]) for i in running)
 
 
 CREDIT_GRACE_MINUTES = 5      # machines keep running this long after the balance reaches zero
@@ -4071,14 +4078,15 @@ async def enforce_credit_limits():
     least GRACE_MIN_TOPUP_MINUTES of time), then stop their running instances."""
     now = datetime.now(timezone.utc)
     running = await db.instances.find({"status": "running"}, {"_id": 0}).to_list(1000)
-    running = [i for i in running if not i.get("test_machine")]  # never billed (Gamezone test machines)
+    # Never billed: Gamezone test machines. Free-minutes-only Originals end on their own (gamezone_session_limit).
+    running = [i for i in running if not i.get("test_machine") and not i.get("promo_only")]
     by_user = {}
     for inst in running:
         by_user.setdefault(inst.get("user_id"), []).append(inst)
     for user_id, insts in by_user.items():
         try:
             usage = {i["id"]: _live_usage(i, now) for i in insts}
-            used = sum(cost for _, cost in usage.values())
+            used = sum(_player_live_cost(i, usage[i["id"]][1]) for i in insts)
             renter = await db.users.find_one({"id": user_id}) or {}
             remaining = float(renter.get("compute_credits", 0.0)) - used
             rate = sum(float(i.get("hourly_price", 0.5) or 0) for i in insts) or 0.5
@@ -4265,13 +4273,15 @@ class GamePlayStartInput(BaseModel):
     offer_id: int = Field(ge=1)
     launcher: str = Field("steam", pattern="^(steam|epic)$")  # default for old pages; chosen in PG Connect now
     country: str = Field("", max_length=2)
+    original_id: str = Field("", max_length=20)  # a Gamezone Original to play instead of Steam/Epic
 
 
 def _play_view(inst: dict) -> dict:
     now = datetime.now(timezone.utc)
     secs, cost = _live_usage(inst, now)
     out = {k: inst.get(k) for k in ("id", "status", "join_code", "gpu", "location", "launcher", "hourly_price",
-                                     "created_at", "started_at", "end_reason", "setup_detail")}
+                                     "created_at", "started_at", "end_reason", "setup_detail",
+                                     "original_id", "original_title", "promo_only", "promo_reserved")}
     out.update({"runtime_seconds": secs, "cost": round(cost, 4),
                 "connect_url": f"productify://connect?code={inst['join_code']}" if inst.get("status") == "running" else None,
                 "logs": (inst.get("logs") or [])[-6:]})
@@ -4284,7 +4294,7 @@ async def gamezone_play_start(data: GamePlayStartInput, user=Depends(current_use
         raise HTTPException(404, "Gamezone isn't open yet.")
     if not gz_play.ssh_key_configured():
         raise HTTPException(503, "Gamezone isn't set up on this server yet.")
-    if await spendable_credits(user["id"]) < MIN_CREDITS_TO_START:
+    if not data.original_id and await spendable_credits(user["id"]) < MIN_CREDITS_TO_START:
         raise HTTPException(402, f"You need at least ${MIN_CREDITS_TO_START:.2f} of credits to start a session.")
     if await db.instances.find_one({"user_id": user["id"], "kind": "game", "test_machine": {"$ne": True},
                                     "status": {"$in": ["finding", "starting", "running"]}}, {"_id": 0, "id": 1}):
@@ -4292,6 +4302,7 @@ async def gamezone_play_start(data: GamePlayStartInput, user=Depends(current_use
     row = gz_play.find_offer(data.offer_id)
     if not row:
         raise HTTPException(409, "That machine is no longer listed. Refresh the list and pick again.")
+    original = await originals_start(data.original_id, user, row["price"]) if data.original_id else {}
     session_id = f"gs-{uuid.uuid4().hex[:10]}"
     join_code = "".join(secrets.choice(JOIN_CODE_ALPHABET) for _ in range(8))
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -4306,8 +4317,14 @@ async def gamezone_play_start(data: GamePlayStartInput, user=Depends(current_use
         "status": "finding", "created_at": now_iso, "started_at": None,
         "total_runtime_seconds": 0, "cost_accumulated": 0.0,
         "logs": [f"[{now_iso[:19]}] Renting a {row['gpu']} in {row['location']} at ${row['price']:.2f}/h."],
+        **original,
     }
+    if original:
+        doc["template_name"] = f"Gamezone Original: {original['original_title']}"
     await db.instances.insert_one(doc)
+    if original.get("promo_reserved"):
+        await db.original_promo_claims.insert_one({"id": f"pc-{uuid.uuid4().hex[:10]}", "original_id": original["original_id"],
+                                                   "user_id": user["id"], "session_id": session_id, "at": now_iso})
     spawn(gamezone_play_worker(session_id))
     return _play_view(doc)
 
@@ -4325,6 +4342,9 @@ async def gamezone_play_current(user=Depends(current_user)):
         rate = float(inst.get("hourly_price") or 0) or 1
         view["credits_left"] = round(left, 2)
         view["minutes_left"] = max(0, int(left / rate * 60))
+        if inst.get("promo_only"):  # an Original's free minutes, then the session ends
+            used = _live_usage(inst, datetime.now(timezone.utc))[1]
+            view["minutes_left"] = max(0, int((float(inst.get("promo_reserved") or 0) - used) / rate * 60))
         view["low_credit"] = view["minutes_left"] <= 10
         view.update(await credit_alert_for(user["id"]))
         view["idle_seconds_left"] = _idle_seconds_left(inst, datetime.now(timezone.utc))
@@ -4376,6 +4396,7 @@ async def gamezone_play_end(session_id: str, user=Depends(current_user)):
     now = datetime.now(timezone.utc)
     if inst.get("status") in ("finding", "starting"):
         await finish_instance(inst, 0, 0.0, now.isoformat(), reason="ended by player before it was ready")
+        await originals_release(inst)
     elif inst.get("status") == "running":
         secs, cost = _live_usage(inst, now)
         await finish_instance(inst, secs, cost, now.isoformat(), reason="ended by player")
@@ -4452,6 +4473,17 @@ async def gamezone_play_worker(session_id: str):
                 if ready["detail"]:
                     await db.instances.update_one({"id": session_id}, {"$set": {"setup_detail": ready["detail"]}})
                 continue
+            if inst.get("original_id"):  # unpack the game before billing starts
+                await _log(session_id, f"Machine ready. Downloading {inst.get('original_title') or 'the game'} onto it.")
+                g = await db.originals.find_one({"id": inst["original_id"]}, {"_id": 0}) or {}
+                build = (g.get("builds") or {}).get(inst.get("original_platform")) or {}
+                url = generate_r2_presigned_download(build["key"], expires_in=7200) if build.get("key") else None
+                try:
+                    if not url:
+                        raise RuntimeError("the game's build is missing")
+                    await asyncio.to_thread(gz_play.prepare_original, host, ssh_port, url, inst["original_platform"], build["exe"])
+                except Exception as e:
+                    raise OriginalSetupError(str(e)) from e
             cur = await db.instances.find_one({"id": session_id}, {"_id": 0, "hourly_price": 1})
             price = float(cur.get("hourly_price") or inst["hourly_price"])
             if st.get("dph_total"):  # Vast's real rate can differ from the listing; never below cost x markup
@@ -4469,12 +4501,15 @@ async def gamezone_play_worker(session_id: str):
         raise RuntimeError("setup took too long")
     except Exception as e:
         logger.warning(f"game {session_id} setup failed: {e}")
-        if vid and machine_id:
+        if vid and machine_id and not isinstance(e, OriginalSetupError):
             await mark_bad_machine(machine_id, str(e)[:120])
         now_iso = datetime.now(timezone.utc).isoformat()
         await db.instances.update_one({"id": session_id, "status": {"$in": ["finding", "starting"]}}, {"$set": {
             "status": "terminated", "terminated_at": now_iso, "end_reason": "setup failed", "cost_accumulated": 0.0},
-            "$push": {"logs": f"[{now_iso[:19]}] We couldn't get a machine ready. You haven't been charged. Please try again."}})
+            "$push": {"logs": f"[{now_iso[:19]}] " + ("The game couldn't be set up on the machine. You haven't been charged."
+                                                       if isinstance(e, OriginalSetupError) else
+                                                       "We couldn't get a machine ready. You haven't been charged. Please try again.")}})
+        await originals_release(inst)
         if vid:
             await drop(vid)
 
@@ -4508,6 +4543,9 @@ async def gamezone_session_limit():
         secs, cost = _live_usage(inst, now)
         if secs >= GZ_PLAY_SESSION_HOURS * 3600:
             await finish_instance(inst, secs, cost, now.isoformat(), reason=f"reached the {GZ_PLAY_SESSION_HOURS}-hour session limit")
+            continue
+        if inst.get("promo_only") and cost >= float(inst.get("promo_reserved") or 0):
+            await finish_instance(inst, secs, cost, now.isoformat(), reason="the free play time ended")
             continue
         await gamezone_idle_check(inst, now)
 
@@ -4602,8 +4640,8 @@ async def gamezone_connect(code: str, data: Optional[GzConnectInput] = None):
         "pairing": {"mode": "pin", "pin": pin, "pair_token": pair_token},
         # name: what PG Connect up to 0.1.7 opens; choices: PG Connect 0.1.8+ lets the player pick and
         # switch between these inside the app (2026-11-22).
-        "app": {"name": gz_play.LAUNCHERS.get(inst.get("launcher"), "Steam"),
-                "choices": list(gz_play.LAUNCHERS.values())},
+        "app": ({"name": gzo.APP_NAME, "choices": [gzo.APP_NAME]} if inst.get("original_id") else
+                {"name": gz_play.LAUNCHERS.get(inst.get("launcher"), "Steam"), "choices": list(gz_play.LAUNCHERS.values())}),
         "network": gz_play.tunnel(inst["vm_host"], inst["wg_port"], inst["wg_host_key"]),
         # PG Connect 0.2.0's Session panel
         "machine": {"gpu": inst.get("gpu") or "", "location": inst.get("location") or "",
@@ -4641,6 +4679,577 @@ async def gamezone_events(code: str, data: GzSessionCallInput):
         raise HTTPException(404, "unknown session")
     logger.info(f"gamezone session event {data.event!r} {data.detail[:120]}")
     return JSONResponse(status_code=202, content={"status": "ok"})
+
+
+# ---------- Gamezone Originals (2026-12-03) ----------
+# Indie games uploaded by developers, reviewed by an admin, rated with likes/dislikes and played through
+# a normal Gamezone session. Rules and money split: gamezone/originals.py.
+class OriginalInput(BaseModel):
+    title: str = Field(min_length=2, max_length=60)
+    tagline: str = Field("", max_length=120)
+    description: str = Field("", max_length=4000)
+    genre: str = Field("", max_length=40)
+    tags: List[str] = Field(default_factory=list, max_length=8)
+
+
+class OriginalUploadInput(BaseModel):
+    kind: str = Field(pattern="^(windows|linux|cover|screenshot)$")
+    filename: str = Field(max_length=200)
+    size: int = Field(ge=1)
+    content_type: str = Field("", max_length=60)
+
+
+class OriginalFileInput(BaseModel):
+    kind: str = Field(pattern="^(windows|linux|cover|screenshot)$")
+    key: str = Field(max_length=200)
+    exe: str = Field("", max_length=300)
+
+
+class OriginalVoteInput(BaseModel):
+    value: int = Field(ge=-1, le=1)  # 1 like, -1 dislike, 0 take the vote back
+
+
+class OriginalPromoInput(BaseModel):
+    minutes: int = Field(ge=0, le=30)  # 0 = off
+
+
+class OriginalAmountInput(BaseModel):
+    amount: float = Field(gt=0, le=1000)
+
+
+class OriginalMonetizeInput(BaseModel):
+    price: float = Field(ge=0, le=gzo.MAX_PRICE)
+
+
+class OriginalReviewInput(BaseModel):
+    action: str = Field(pattern="^(approve|reject|remove)$")
+    notes: str = Field("", max_length=1000)
+
+
+class OriginalReportInput(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+class OriginalSettingsInput(BaseModel):
+    play_share_pct: float = Field(ge=0, le=50)
+
+
+class OriginalSetupError(Exception):
+    """The game failed to unpack on the VM: the player isn't charged and the machine isn't to blame."""
+
+
+def _media_name(key: Optional[str]) -> Optional[str]:
+    return key.rsplit("/", 1)[-1] if key else None
+
+
+def _original_public(g: dict) -> dict:
+    out = {k: g.get(k) for k in ("id", "slug", "title", "tagline", "description", "genre", "tags", "developer_name",
+                                 "promo_minutes", "monetized", "status", "approved_at")}
+    out["likes"], out["dislikes"] = int(g.get("likes") or 0), int(g.get("dislikes") or 0)
+    out["price"] = float(g.get("price") or 0) if g.get("monetized") else 0.0
+    out["platforms"] = [p for p in gzo.PLATFORMS if (g.get("builds") or {}).get(p)]
+    out["cover"] = _media_name(g.get("cover_key"))
+    out["screenshots"] = [_media_name(k) for k in g.get("screenshot_keys") or []]
+    out["play_hours"] = round(float(g.get("play_seconds") or 0) / 3600, 1)
+    out["plays"] = int(g.get("plays") or 0)
+    out["promo_active"] = bool(g.get("promo_minutes")) and float(g.get("promo_balance") or 0) >= 0.05
+    return out
+
+
+def _original_owner_view(g: dict) -> dict:
+    out = _original_public(g)
+    out.update({k: g.get(k) for k in ("review_notes", "created_at", "updated_at", "submitted_at")})
+    out["promo_balance"] = gzo.money(g.get("promo_balance"))
+    out["play_seconds"] = int(g.get("play_seconds") or 0)
+    out["can_monetize"] = gzo.can_monetize(g.get("play_seconds"))
+    out["hours_to_monetize"] = max(0.0, round(gzo.MONETIZE_HOURS - float(g.get("play_seconds") or 0) / 3600, 1))
+    out["set_price"] = float(g.get("price") or 0)
+    out["builds"] = {p: {k: b.get(k) for k in ("exe", "size", "uploaded_at", "scan")}
+                     for p, b in (g.get("builds") or {}).items() if b}
+    return out
+
+
+async def _originals_settings() -> dict:
+    s = await db.originals_settings.find_one({"id": "main"}, {"_id": 0}) or {}
+    return {"play_share_pct": float(s.get("play_share_pct", gzo.DEFAULT_PLAY_SHARE * 100))}
+
+
+async def _my_original(original_id: str, user: dict) -> dict:
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0})
+    if not g or (g.get("developer_id") != user["id"] and user.get("role") not in ["admin", "sub-admin"]):
+        raise HTTPException(404, "Game not found")
+    return g
+
+
+async def _ledger(developer_id: str, original_id: str, kind: str, amount: float, **extra):
+    await db.originals_ledger.insert_one({
+        "id": f"ol-{uuid.uuid4().hex[:12]}", "developer_id": developer_id, "original_id": original_id,
+        "type": kind, "amount": gzo.money(amount), "at": datetime.now(timezone.utc).isoformat(), **extra})
+
+
+async def _has_played(original_id: str, user_id: str) -> bool:
+    return bool(await db.instances.find_one({"original_id": original_id, "user_id": user_id, "started_at": {"$ne": None}},
+                                            {"_id": 0, "id": 1})
+                or await db.original_purchases.find_one({"original_id": original_id, "user_id": user_id}, {"_id": 0, "id": 1}))
+
+
+async def _owns_original(g: dict, user_id: str) -> bool:
+    if g.get("developer_id") == user_id or not (g.get("monetized") and float(g.get("price") or 0) > 0):
+        return True
+    return bool(await db.original_purchases.find_one({"original_id": g["id"], "user_id": user_id}, {"_id": 0, "id": 1}))
+
+
+def _top_score(g: dict) -> float:
+    likes, dislikes = int(g.get("likes") or 0), int(g.get("dislikes") or 0)
+    return (likes + 1) / (likes + dislikes + 2)  # 2 likes out of 2 doesn't beat 200 out of 210
+
+
+@api.get("/originals")
+async def originals_list(sort: str = "top", q: str = ""):
+    games = await db.originals.find({"status": "approved"}, {"_id": 0}).to_list(500)
+    if q.strip():
+        needle = q.strip().lower()
+        games = [g for g in games if needle in " ".join([g.get("title", ""), g.get("genre", ""), *(g.get("tags") or [])]).lower()]
+    if sort == "new":
+        games.sort(key=lambda g: g.get("approved_at") or "", reverse=True)
+    elif sort == "played":
+        games.sort(key=lambda g: float(g.get("play_seconds") or 0), reverse=True)
+    else:
+        games.sort(key=_top_score, reverse=True)
+    return {"games": [_original_public(g) for g in games]}
+
+
+@api.get("/originals/studio/mine")
+async def originals_mine(user=Depends(current_user)):
+    games = await db.originals.find({"developer_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
+    return {"games": [_original_owner_view(g) for g in games], "settings": await _originals_settings(),
+            "rules": {"promo_minutes": list(gzo.PROMO_MINUTES), "monetize_hours": gzo.MONETIZE_HOURS,
+                      "sale_dev_share_pct": round(gzo.SALE_DEV_SHARE * 100), "max_build_gb": gzo.MAX_BUILD_BYTES // 1024 ** 3,
+                      "max_screenshots": gzo.MAX_SCREENSHOTS}}
+
+
+@api.get("/originals/studio/earnings")
+async def originals_earnings(user=Depends(current_user)):
+    rows = await db.originals_ledger.find({"developer_id": user["id"]}, {"_id": 0}).sort("at", -1).to_list(500)
+    earned = sum(r["amount"] for r in rows if r["type"] in ("sale", "play_share"))
+    return {"entries": rows[:200], "earned": gzo.money(earned), "payouts": "held",
+            "note": "Earnings are recorded now and paid out once payouts open, after our legal and payment review."}
+
+
+@api.get("/originals/{slug}")
+async def originals_detail(slug: str, user=Depends(optional_user)):
+    g = await db.originals.find_one({"slug": slug}, {"_id": 0}) or await db.originals.find_one({"id": slug}, {"_id": 0})
+    is_dev = bool(user and g and g.get("developer_id") == user["id"])
+    is_admin = bool(user and user.get("role") in ["admin", "sub-admin"])
+    if not g or (g.get("status") != "approved" and not (is_dev or is_admin)):
+        raise HTTPException(404, "Game not found")
+    viewer = {"signed_in": bool(user), "is_developer": is_dev}
+    if user:
+        vote = await db.original_votes.find_one({"original_id": g["id"], "user_id": user["id"]}, {"_id": 0})
+        viewer.update({
+            "vote": (vote or {}).get("value", 0),
+            "can_vote": not is_dev and await _has_played(g["id"], user["id"]),
+            "owned": await _owns_original(g, user["id"]),
+            "promo_claimed": bool(await db.original_promo_claims.find_one({"original_id": g["id"], "user_id": user["id"]}, {"_id": 0, "id": 1})),
+        })
+    return {"game": _original_public(g), "viewer": viewer}
+
+
+@api.get("/originals/{original_id}/media/{name}")
+async def originals_media(original_id: str, name: str):
+    """Covers and screenshots: a redirect to a short-lived link to the file in R2."""
+    if not re.fullmatch(r"[a-f0-9]{16}\.(jpg|png|webp)", name):
+        raise HTTPException(404, "Not found")
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0, "cover_key": 1, "screenshot_keys": 1}) or {}
+    key = next((k for k in [g.get("cover_key"), *(g.get("screenshot_keys") or [])] if k and k.endswith("/" + name)), None)
+    url = generate_r2_presigned_download(key, expires_in=3600) if key else None
+    if not url:
+        raise HTTPException(404, "Not found")
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=1800"})
+
+
+@api.post("/originals")
+async def originals_create(data: OriginalInput, user=Depends(current_user)):
+    if not user.get("email_verified") and "password_hash" in user:
+        raise HTTPException(403, "Verify your email before you upload a game.")
+    if await db.originals.count_documents({"developer_id": user["id"], "status": {"$in": ["draft", "pending_review"]}}) >= 5:
+        raise HTTPException(429, "You have 5 games waiting already. Finish or submit those first.")
+    base = gzo.slugify(data.title)
+    slug, n = base, 2
+    while await db.originals.find_one({"slug": slug}, {"_id": 0, "id": 1}):
+        slug, n = f"{base}-{n}", n + 1
+    now_iso = datetime.now(timezone.utc).isoformat()
+    doc = {"id": f"og-{uuid.uuid4().hex[:10]}", "slug": slug, "title": data.title.strip(), "tagline": data.tagline.strip(),
+           "description": data.description.strip(), "genre": data.genre.strip(),
+           "tags": [t.strip()[:24] for t in data.tags if t.strip()][:8],
+           "developer_id": user["id"], "developer_name": user.get("name") or "Developer",
+           "status": "draft", "builds": {}, "cover_key": None, "screenshot_keys": [],
+           "likes": 0, "dislikes": 0, "play_seconds": 0, "plays": 0, "promo_minutes": 0, "promo_balance": 0.0,
+           "monetized": False, "price": 0.0, "created_at": now_iso, "updated_at": now_iso}
+    await db.originals.insert_one(doc)
+    return {"game": _original_owner_view(doc)}
+
+
+async def _changed(g: dict, fields: dict) -> dict:
+    """Save a developer's change. A game that is live (or was rejected) goes back to draft: it is
+    hidden until the developer submits it again and an admin approves it."""
+    if g.get("status") == "removed":
+        raise HTTPException(409, "This game was removed by Productify.")
+    if g.get("status") in ("approved", "rejected", "pending_review"):
+        fields["status"] = "draft"
+    fields["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await db.originals.update_one({"id": g["id"]}, {"$set": fields})
+    return {"game": _original_owner_view(await db.originals.find_one({"id": g["id"]}, {"_id": 0}))}
+
+
+@api.put("/originals/{original_id}")
+async def originals_update(original_id: str, data: OriginalInput, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    return await _changed(g, {"title": data.title.strip(), "tagline": data.tagline.strip(),
+                              "description": data.description.strip(), "genre": data.genre.strip(),
+                              "tags": [t.strip()[:24] for t in data.tags if t.strip()][:8]})
+
+
+@api.post("/originals/{original_id}/upload")
+async def originals_upload_url(original_id: str, data: OriginalUploadInput, user=Depends(current_user)):
+    """A direct-to-R2 upload link for a build (.zip) or an image; the browser PUTs the file there."""
+    g = await _my_original(original_id, user)
+    if g.get("status") == "removed":
+        raise HTTPException(409, "This game was removed by Productify.")
+    if data.kind in gzo.PLATFORMS:
+        if not data.filename.lower().endswith(".zip"):
+            raise HTTPException(400, "Upload the build as a .zip file.")
+        if data.size > gzo.MAX_BUILD_BYTES:
+            raise HTTPException(413, f"Builds can be up to {gzo.MAX_BUILD_BYTES // 1024 ** 3} GB.")
+        key, ctype = f"originals/{g['id']}/builds/{data.kind}-{uuid.uuid4().hex[:16]}.zip", "application/zip"
+    else:
+        ext = gzo.IMAGE_TYPES.get(data.content_type)
+        if not ext:
+            raise HTTPException(400, "Images must be JPG, PNG or WebP.")
+        if data.size > gzo.MAX_IMAGE_BYTES:
+            raise HTTPException(413, f"Images can be up to {gzo.MAX_IMAGE_BYTES // 1024 ** 2} MB.")
+        if data.kind == "screenshot" and len(g.get("screenshot_keys") or []) >= gzo.MAX_SCREENSHOTS:
+            raise HTTPException(409, f"Up to {gzo.MAX_SCREENSHOTS} screenshots. Remove one first.")
+        key, ctype = f"originals/{g['id']}/media/{uuid.uuid4().hex[:16]}.{ext}", data.content_type
+    url = generate_r2_presigned_upload(key, ctype, expires_in=6 * 3600)
+    if not url:
+        raise HTTPException(503, "Uploads aren't available right now. Try again later.")
+    return {"upload_url": url, "key": key, "content_type": ctype}
+
+
+def _r2_size(key: str) -> int:
+    r2 = init_r2_storage()
+    return int(r2.head_object(Bucket=R2_BUCKET_NAME, Key=key)["ContentLength"])
+
+
+@api.post("/originals/{original_id}/files")
+async def originals_file_done(original_id: str, data: OriginalFileInput, user=Depends(current_user)):
+    """Record an uploaded file once the browser's PUT to R2 has finished."""
+    g = await _my_original(original_id, user)
+    prefix = f"originals/{g['id']}/" + (f"builds/{data.kind}-" if data.kind in gzo.PLATFORMS else "media/")
+    if not data.key.startswith(prefix) or ".." in data.key:
+        raise HTTPException(400, "That file doesn't belong to this game.")
+    exe = ""
+    if data.kind in gzo.PLATFORMS:
+        try:
+            exe = gzo.clean_exe_path(data.exe)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    try:
+        size = await asyncio.to_thread(_r2_size, data.key)
+    except Exception:
+        raise HTTPException(409, "The upload hasn't arrived yet. Wait for it to finish and try again.")
+    if data.kind in gzo.PLATFORMS:
+        build = {"key": data.key, "exe": exe, "size": size, "uploaded_at": datetime.now(timezone.utc).isoformat(), "scan": None}
+        return await _changed(g, {f"builds.{data.kind}": build})
+    if data.kind == "cover":
+        return await _changed(g, {"cover_key": data.key})
+    keys = list(g.get("screenshot_keys") or [])
+    return await _changed(g, {"screenshot_keys": (keys + [data.key])[:gzo.MAX_SCREENSHOTS] if data.key not in keys else keys})
+
+
+@api.delete("/originals/{original_id}/files")
+async def originals_file_remove(original_id: str, kind: str, key: str = "", user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    if kind in gzo.PLATFORMS:
+        return await _changed(g, {f"builds.{kind}": None})
+    if kind == "screenshot":
+        return await _changed(g, {"screenshot_keys": [k for k in g.get("screenshot_keys") or [] if k != key]})
+    raise HTTPException(400, "Unknown file kind")
+
+
+def _scan_build(key: str, exe: str, platform: str) -> dict:
+    """Automatic checks on a build in R2: the zip's contents, its SHA-256 and (if VIRUSTOTAL_API_KEY is
+    set) VirusTotal's verdict for that hash. Only the hash goes to VirusTotal, never the file."""
+    r2 = init_r2_storage()
+    size = int(r2.head_object(Bucket=R2_BUCKET_NAME, Key=key)["ContentLength"])
+
+    def fetch(a, b):
+        return r2.get_object(Bucket=R2_BUCKET_NAME, Key=key, Range=f"bytes={a}-{b}")["Body"].read()
+
+    out = {"at": datetime.now(timezone.utc).isoformat(), "size": size}
+    try:
+        out.update(gzo.inspect_zip(io.BufferedReader(gzo.RangeReader(size, fetch), buffer_size=1 << 20), exe, platform))
+    except ValueError as e:
+        out.update({"ok": False, "warnings": [str(e)]})
+    h = hashlib.sha256()
+    body = r2.get_object(Bucket=R2_BUCKET_NAME, Key=key)["Body"]
+    for chunk in iter(lambda: body.read(8 << 20), b""):
+        h.update(chunk)
+    out["sha256"] = h.hexdigest()
+    vt_key = os.environ.get("VIRUSTOTAL_API_KEY", "").strip()
+    if not vt_key:
+        out["antivirus"] = "not checked (VIRUSTOTAL_API_KEY isn't set)"
+        return out
+    try:
+        r = requests.get(f"https://www.virustotal.com/api/v3/files/{out['sha256']}", headers={"x-apikey": vt_key}, timeout=30)
+        if r.status_code == 404:
+            out["antivirus"] = "unknown to VirusTotal (a new file): check it by hand"
+        else:
+            stats = r.json()["data"]["attributes"]["last_analysis_stats"]
+            out["antivirus"] = f"VirusTotal: {stats.get('malicious', 0)} malicious, {stats.get('suspicious', 0)} suspicious"
+            if stats.get("malicious", 0) or stats.get("suspicious", 0):
+                out["ok"] = False
+                out.setdefault("warnings", []).append("Antivirus engines flagged this file.")
+    except Exception as e:
+        out["antivirus"] = f"VirusTotal check failed ({type(e).__name__})"
+    return out
+
+
+async def originals_scan(original_id: str):
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0}) or {}
+    for platform, b in (g.get("builds") or {}).items():
+        if not b:
+            continue
+        try:
+            scan = await asyncio.to_thread(_scan_build, b["key"], b["exe"], platform)
+        except Exception as e:
+            scan = {"at": datetime.now(timezone.utc).isoformat(), "ok": False, "warnings": [f"The check failed ({type(e).__name__})."]}
+        await db.originals.update_one({"id": original_id}, {"$set": {f"builds.{platform}.scan": scan}})
+
+
+@api.post("/originals/{original_id}/submit")
+async def originals_submit(original_id: str, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    if g.get("status") != "draft":
+        raise HTTPException(409, "This game is already in review or live.")
+    missing = [what for what, ok in (("a description of at least 20 characters", len(g.get("description") or "") >= 20),
+                                     ("a cover image", g.get("cover_key")),
+                                     ("a Windows or Linux build", any((g.get("builds") or {}).get(p) for p in gzo.PLATFORMS))) if not ok]
+    if missing:
+        raise HTTPException(400, "Add " + ", ".join(missing) + " before you submit.")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await db.originals.update_one({"id": g["id"]}, {"$set": {"status": "pending_review", "submitted_at": now_iso, "updated_at": now_iso}})
+    spawn(originals_scan(g["id"]))
+    return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
+
+
+@api.post("/originals/{original_id}/vote")
+async def originals_vote(original_id: str, data: OriginalVoteInput, user=Depends(current_user)):
+    g = await db.originals.find_one({"id": original_id, "status": "approved"}, {"_id": 0})
+    if not g:
+        raise HTTPException(404, "Game not found")
+    if g.get("developer_id") == user["id"]:
+        raise HTTPException(403, "You can't rate your own game.")
+    if not await _has_played(g["id"], user["id"]):
+        raise HTTPException(403, "Play the game on Gamezone first, then rate it.")
+    old = await db.original_votes.find_one({"original_id": g["id"], "user_id": user["id"]}, {"_id": 0}) or {}
+    prev = int(old.get("value") or 0)
+    if prev != data.value:
+        if old:
+            await db.original_votes.update_one({"original_id": g["id"], "user_id": user["id"]}, {"$set": {"value": data.value}})
+        else:
+            await db.original_votes.insert_one({"original_id": g["id"], "user_id": user["id"], "value": data.value,
+                                                "at": datetime.now(timezone.utc).isoformat()})
+        inc = {"likes": int(data.value == 1) - int(prev == 1), "dislikes": int(data.value == -1) - int(prev == -1)}
+        await db.originals.update_one({"id": g["id"]}, {"$inc": {k: v for k, v in inc.items() if v}})
+        g = await db.originals.find_one({"id": g["id"]}, {"_id": 0})
+    return {"likes": int(g.get("likes") or 0), "dislikes": int(g.get("dislikes") or 0), "vote": data.value}
+
+
+@api.post("/originals/{original_id}/buy")
+async def originals_buy(original_id: str, user=Depends(current_user)):
+    g = await db.originals.find_one({"id": original_id, "status": "approved"}, {"_id": 0})
+    if not g:
+        raise HTTPException(404, "Game not found")
+    price = float(g.get("price") or 0) if g.get("monetized") else 0.0
+    if price <= 0 or await _owns_original(g, user["id"]):
+        return {"owned": True}
+    if await spendable_credits(user["id"]) < price:
+        raise HTTPException(402, f"You need ${price:.2f} of credits to buy this game.")
+    res = await db.users.update_one({"id": user["id"], "compute_credits": {"$gte": price}}, {"$inc": {"compute_credits": -price}})
+    if not getattr(res, "modified_count", 1):
+        raise HTTPException(402, f"You need ${price:.2f} of credits to buy this game.")
+    dev, platform = gzo.split_sale(price)
+    pid = f"op-{uuid.uuid4().hex[:12]}"
+    await db.original_purchases.insert_one({"id": pid, "original_id": g["id"], "user_id": user["id"], "price": price,
+                                            "dev_share": dev, "platform_share": platform, "at": datetime.now(timezone.utc).isoformat()})
+    await _ledger(g["developer_id"], g["id"], "sale", dev, purchase_id=pid, status="held")
+    return {"owned": True, "paid": price}
+
+
+@api.post("/originals/{original_id}/report")
+async def originals_report(original_id: str, data: OriginalReportInput, user=Depends(current_user)):
+    if not await db.originals.find_one({"id": original_id}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "Game not found")
+    await db.original_reports.insert_one({"id": f"or-{uuid.uuid4().hex[:10]}", "original_id": original_id, "user_id": user["id"],
+                                          "reason": data.reason.strip(), "at": datetime.now(timezone.utc).isoformat()})
+    await db.originals.update_one({"id": original_id}, {"$inc": {"reports": 1}})
+    return {"ok": True}
+
+
+@api.post("/originals/{original_id}/promo")
+async def originals_promo(original_id: str, data: OriginalPromoInput, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    if data.minutes and data.minutes not in gzo.PROMO_MINUTES:
+        raise HTTPException(400, "Pick 15, 20 or 30 minutes.")
+    await db.originals.update_one({"id": g["id"]}, {"$set": {"promo_minutes": data.minutes}})
+    return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
+
+
+@api.post("/originals/{original_id}/promo/deposit")
+async def originals_promo_deposit(original_id: str, data: OriginalAmountInput, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    amount = gzo.money(data.amount)
+    if await spendable_credits(user["id"]) < amount:
+        raise HTTPException(402, "You don't have that many credits.")
+    res = await db.users.update_one({"id": user["id"], "compute_credits": {"$gte": amount}}, {"$inc": {"compute_credits": -amount}})
+    if not getattr(res, "modified_count", 1):
+        raise HTTPException(402, "You don't have that many credits.")
+    await db.originals.update_one({"id": g["id"]}, {"$inc": {"promo_balance": amount}})
+    await _ledger(g["developer_id"], g["id"], "promo_deposit", -amount)
+    return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
+
+
+@api.post("/originals/{original_id}/promo/withdraw")
+async def originals_promo_withdraw(original_id: str, data: OriginalAmountInput, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    amount = gzo.money(data.amount)
+    res = await db.originals.update_one({"id": g["id"], "promo_balance": {"$gte": amount}}, {"$inc": {"promo_balance": -amount}})
+    if not getattr(res, "modified_count", 1):
+        raise HTTPException(409, "The promo balance is lower than that (some may be set aside for players playing now).")
+    await db.users.update_one({"id": g["developer_id"]}, {"$inc": {"compute_credits": amount}})
+    await _ledger(g["developer_id"], g["id"], "promo_withdraw", amount)
+    return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
+
+
+@api.post("/originals/{original_id}/monetize")
+async def originals_monetize(original_id: str, data: OriginalMonetizeInput, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    if not gzo.can_monetize(g.get("play_seconds")):
+        left = gzo.MONETIZE_HOURS - float(g.get("play_seconds") or 0) / 3600
+        raise HTTPException(409, f"Players need to play this game {left:.1f} more hours before it can earn.")
+    await db.originals.update_one({"id": g["id"]}, {"$set": {
+        "monetized": True, "price": round(data.price, 2),
+        "monetized_at": g.get("monetized_at") or datetime.now(timezone.utc).isoformat()}})
+    return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
+
+
+@api.get("/admin/originals")
+async def admin_originals(status: str = "pending_review", user=Depends(current_user)):
+    require_admin(user)
+    games = await db.originals.find({} if status == "all" else {"status": status}, {"_id": 0}).sort("submitted_at", -1).to_list(200)
+    out = []
+    for g in games:
+        view = _original_owner_view(g)
+        view.update({"developer_id": g.get("developer_id"), "reports": int(g.get("reports") or 0)})
+        out.append(view)
+    return {"games": out, "settings": await _originals_settings()}
+
+
+@api.post("/admin/originals/{original_id}/review")
+async def admin_originals_review(original_id: str, data: OriginalReviewInput, user=Depends(current_user)):
+    require_admin(user)
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0})
+    if not g:
+        raise HTTPException(404, "Game not found")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    status = {"approve": "approved", "reject": "rejected", "remove": "removed"}[data.action]
+    fields = {"status": status, "review_notes": data.notes.strip(), "reviewed_by": user["id"], "reviewed_at": now_iso}
+    if status == "approved":
+        fields["approved_at"] = g.get("approved_at") or now_iso
+    await db.originals.update_one({"id": original_id}, {"$set": fields})
+    return {"ok": True, "status": status}
+
+
+@api.post("/admin/originals/{original_id}/scan")
+async def admin_originals_rescan(original_id: str, user=Depends(current_user)):
+    require_admin(user)
+    spawn(originals_scan(original_id))
+    return {"ok": True}
+
+
+@api.put("/admin/originals/settings")
+async def admin_originals_settings(data: OriginalSettingsInput, user=Depends(current_user)):
+    require_admin(user)
+    await db.originals_settings.update_one({"id": "main"}, {"$set": {"id": "main", "play_share_pct": data.play_share_pct}}, upsert=True)
+    return await _originals_settings()
+
+
+async def originals_start(original_id: str, user: dict, hourly_price: float) -> dict:
+    """Checks before a player starts an Original, and the session's fields: which build, and the free
+    promo minutes (set aside from the developer's deposit now). Raises HTTPException if they can't play."""
+    g = await db.originals.find_one({"id": original_id, "status": "approved"}, {"_id": 0})
+    if not g:
+        raise HTTPException(404, "That game isn't available.")
+    platform = next((p for p in ("linux", "windows") if (g.get("builds") or {}).get(p)), None)
+    if not platform:
+        raise HTTPException(409, "That game has no build to play yet.")
+    owned = await _owns_original(g, user["id"])
+    credits_ok = await spendable_credits(user["id"]) >= MIN_CREDITS_TO_START
+    promo_ok = (bool(g.get("promo_minutes")) and g.get("developer_id") != user["id"]
+                and not await db.original_promo_claims.find_one({"original_id": g["id"], "user_id": user["id"]}, {"_id": 0, "id": 1}))
+    reserved = 0.0
+    if promo_ok:
+        have = gzo.money(g.get("promo_balance"))
+        reserved = min(gzo.promo_reserve(hourly_price, int(g["promo_minutes"])), have) if have >= 0.05 else 0.0
+        if reserved:
+            res = await db.originals.update_one({"id": g["id"], "promo_balance": {"$gte": reserved}}, {"$inc": {"promo_balance": -reserved}})
+            reserved = reserved if getattr(res, "modified_count", 1) else 0.0
+    if not owned and not reserved:
+        raise HTTPException(402, f"Buy {g['title']} to play it." if not promo_ok else
+                            f"The free play time for {g['title']} has run out. Buy the game to play it.")
+    if owned and not credits_ok and not reserved:
+        raise HTTPException(402, f"You need at least ${MIN_CREDITS_TO_START:.2f} of credits to start a session.")
+    return {"original_id": g["id"], "original_title": g["title"], "original_platform": platform,
+            "original_developer_id": g["developer_id"], "promo_reserved": reserved,
+            # Without the game or enough credits, the session ends when the free minutes are used up.
+            "promo_only": bool(reserved) and (not owned or not credits_ok)}
+
+
+async def originals_release(inst: dict):
+    """A session that never got going: return its promo reserve and let the visitor claim it again."""
+    if inst.get("original_id") and float(inst.get("promo_reserved") or 0) > 0:
+        await db.originals.update_one({"id": inst["original_id"]}, {"$inc": {"promo_balance": gzo.money(inst["promo_reserved"])}})
+        await db.original_promo_claims.delete_one({"session_id": inst["id"]})
+        await db.instances.update_one({"id": inst["id"]}, {"$set": {"promo_reserved": 0.0}})
+
+
+async def originals_settle(inst: dict, total_sec: int, cost: float) -> float:
+    """End of an Original's session: charge the promo part to the developer's deposit (returning the
+    unused reserve), record the developer's play-time share and count play hours. Returns what the
+    player pays."""
+    g = await db.originals.find_one({"id": inst["original_id"]}, {"_id": 0}) or {}
+    share = (await _originals_settings())["play_share_pct"] / 100
+    s = gzo.settle(cost, inst.get("promo_reserved") or 0, bool(g.get("monetized")), share)
+    if inst.get("promo_only"):  # a free-minutes visitor never pays; the up-to-a-minute overrun is on us
+        s.update(player_cost=0.0, dev_play_share=0.0)
+    dev_id = g.get("developer_id") or inst.get("original_developer_id")
+    if s["promo_refund"] > 0:
+        await db.originals.update_one({"id": inst["original_id"]}, {"$inc": {"promo_balance": s["promo_refund"]}})
+    if s["promo_cost"] > 0 and dev_id:
+        await _ledger(dev_id, inst["original_id"], "promo_play", -s["promo_cost"], session_id=inst["id"])
+    if s["dev_play_share"] > 0 and dev_id and inst.get("user_id") != dev_id:
+        await _ledger(dev_id, inst["original_id"], "play_share", s["dev_play_share"], session_id=inst["id"], status="held")
+    if total_sec > 0 and inst.get("user_id") != dev_id:  # a developer's own play doesn't count toward the 100 hours
+        await db.originals.update_one({"id": inst["original_id"]}, {"$inc": {"play_seconds": int(total_sec), "plays": 1}})
+    await db.instances.update_one({"id": inst["id"]}, {"$set": {"promo_cost": s["promo_cost"], "player_cost": s["player_cost"]}})
+    return s["player_cost"]
+
+
+def _player_live_cost(inst: dict, cost: float) -> float:
+    """What a running session has cost its player so far (an Original's free minutes are excluded)."""
+    return gzo.player_cost(cost, inst.get("promo_reserved") or 0) if inst.get("original_id") else cost
 
 
 # ---------- Gamezone test machines (2026-11-27) ----------

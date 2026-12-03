@@ -47,6 +47,9 @@ import GameHostSelect from "@/pages/GameHostSelect";
 import GameSession from "@/pages/GameSession";
 import GameGuides from "@/pages/GameGuides";
 import GameGuide from "@/pages/GameGuide";
+import Originals from "@/pages/Originals";
+import OriginalGame from "@/pages/OriginalGame";
+import OriginalsStudio from "@/pages/OriginalsStudio";
 import NotFound from "@/pages/NotFound";
 import PrivacyPolicy from "@/pages/policies/PrivacyPolicy";
 import Terms from "@/pages/policies/Terms";
@@ -75,6 +78,9 @@ const playRoutes = (
     <Route path="/gamezone" element={<Navigate to="/" replace />} />
     <Route path="/games" element={<GameGuides />} />
     <Route path="/games/:slug" element={<GameGuide />} />
+    <Route path="/originals" element={<Originals />} />
+    <Route path="/originals/studio" element={<ProtectedRoute><OriginalsStudio /></ProtectedRoute>} />
+    <Route path="/originals/:slug" element={<OriginalGame />} />
     <Route path="/gamezone/select-host/:gameId" element={<ProtectedRoute><GameHostSelect /></ProtectedRoute>} />
     <Route path="/gamezone/session/:id" element={<ProtectedRoute><GameSession /></ProtectedRoute>} />
     <Route path="/login" element={<Login />} />

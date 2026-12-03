@@ -1,0 +1,216 @@
+"""Gamezone Originals (2026-12-03): indie games uploaded by developers, played through Gamezone.
+
+Rules decided with the founder (CLAUDE.md decisions log, 2026-12-03):
+- Anyone signed in can upload; nothing is public until an admin approves it after the automatic checks.
+- Builds: a .zip per platform (Windows and/or Linux) plus the path of the file to start inside it.
+- Ratings: like / dislike, one vote per player who has played (or bought) the game; not the developer.
+- Play: a normal Gamezone session; the VM downloads the build before billing starts and Sunshine's
+  "Original" app starts it (Linux natively, Windows through Proton via umu-launcher).
+- Promo: the developer deposits credits into a game's promo balance and picks 15, 20 or 30 free
+  minutes per visitor (once per visitor per game); that GPU time is charged to the deposit.
+- Money: a game can earn only after players (not its developer) have played it 100 hours in total
+  and the developer turns earning on. Then it may have a price (developer gets 90% of each sale) and
+  the developer gets a share of the GPU time players pay for while playing it (admin setting, 5%).
+  Earnings are recorded in a ledger; payouts are held until the legal/payment review is done.
+
+Pure helpers only (no DB, no network) so they are easy to test.
+"""
+
+import io
+import re
+import shlex
+import zipfile
+
+PLATFORMS = ("windows", "linux")
+MAX_BUILD_BYTES = 4 * 1024 ** 3          # one presigned PUT; R2 allows up to 5 GB
+MAX_UNPACKED_BYTES = 40 * 1024 ** 3      # the VM disk is 200 GB; also stops zip bombs
+MAX_IMAGE_BYTES = 8 * 1024 ** 2
+MAX_SCREENSHOTS = 6
+IMAGE_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+PROMO_MINUTES = (15, 20, 30)
+MONETIZE_HOURS = 100
+SALE_DEV_SHARE = 0.90
+DEFAULT_PLAY_SHARE = 0.05
+MAX_PRICE = 100.0                        # credits (1 credit = US$1)
+APP_NAME = "Original"                    # Sunshine app in the kiosk's apps.json
+GAME_DIR = "/home/player/original"
+STATUSES = ("draft", "pending_review", "approved", "rejected", "removed")
+
+
+def slugify(title: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")
+    return s[:60].strip("-") or "game"
+
+
+def money(x: float) -> float:
+    return round(float(x or 0), 4)
+
+
+def split_sale(price: float) -> tuple:
+    """(developer share, platform share) of a sale."""
+    dev = round(float(price) * SALE_DEV_SHARE, 4)
+    return dev, round(float(price) - dev, 4)
+
+
+def promo_reserve(hourly_price: float, minutes: int) -> float:
+    """Credits to set aside from a game's promo balance for one visitor's free minutes."""
+    return money(float(hourly_price) * minutes / 60.0)
+
+
+def player_cost(cost: float, promo_reserved: float) -> float:
+    """What the player pays of a session's cost so far: the promo covers the first part."""
+    return money(max(0.0, float(cost) - min(float(cost), float(promo_reserved or 0))))
+
+
+def settle(cost: float, promo_reserved: float, monetized: bool, play_share: float) -> dict:
+    """Split a finished session's cost: promo part (from the deposit), player part, the developer's
+    play-time share (of the player part only, and only once the game earns) and the unused reserve."""
+    cost = money(cost)
+    promo = money(min(cost, float(promo_reserved or 0)))
+    player = money(cost - promo)
+    return {"promo_cost": promo, "player_cost": player,
+            "promo_refund": money(float(promo_reserved or 0) - promo),
+            "dev_play_share": money(player * play_share) if monetized else 0.0}
+
+
+def can_monetize(play_seconds: float) -> bool:
+    return float(play_seconds or 0) >= MONETIZE_HOURS * 3600
+
+
+def clean_exe_path(path: str) -> str:
+    """A relative path inside the zip, with forward slashes and no way out of the game folder."""
+    p = (path or "").strip().replace("\\", "/").lstrip("/")
+    parts = [x for x in p.split("/") if x not in ("", ".")]
+    if not parts or any(x == ".." for x in parts) or len(p) > 300:
+        raise ValueError("Give the path of the file that starts the game, inside the zip (e.g. MyGame/MyGame.exe).")
+    return "/".join(parts)
+
+
+class RangeReader(io.RawIOBase):
+    """A read-only, seekable file over ranged reads (fetch(start, end_inclusive) -> bytes), so zipfile
+    can read a large archive's directory from R2 without downloading all of it."""
+
+    def __init__(self, size: int, fetch):
+        self.size, self.fetch, self.pos = int(size), fetch, 0
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.pos
+
+    def seek(self, offset, whence=0):
+        self.pos = {0: offset, 1: self.pos + offset, 2: self.size + offset}[whence]
+        return self.pos
+
+    def read(self, n=-1):
+        if self.pos >= self.size:
+            return b""
+        end = self.size - 1 if n is None or n < 0 else min(self.size - 1, self.pos + n - 1)
+        data = self.fetch(self.pos, end)
+        self.pos += len(data)
+        return data
+
+    def readinto(self, b):
+        data = self.read(len(b))
+        b[:len(data)] = data
+        return len(data)
+
+
+EXEC_SUFFIXES = (".exe", ".x86_64", ".x86", ".sh", ".appimage", ".bat")
+
+
+def inspect_zip(fileobj, exe_path: str, platform: str) -> dict:
+    """What an admin needs to review a build: size unpacked, whether the start file exists, the
+    programs inside, and warnings. Raises ValueError when the file isn't a usable zip."""
+    try:
+        z = zipfile.ZipFile(fileobj)
+    except zipfile.BadZipFile:
+        raise ValueError("The build isn't a valid .zip file.")
+    infos = z.infolist()
+    names = {i.filename.rstrip("/") for i in infos}
+    unpacked = sum(i.file_size for i in infos)
+    warnings = []
+    if any(i.filename.startswith("/") or ".." in i.filename.replace("\\", "/").split("/") for i in infos):
+        warnings.append("Some paths point outside the game folder; they won't be unpacked.")
+    if unpacked > MAX_UNPACKED_BYTES:
+        warnings.append(f"Unpacks to {unpacked / 1024 ** 3:.1f} GB, over the {MAX_UNPACKED_BYTES // 1024 ** 3} GB limit.")
+    exe_found = exe_path in names
+    if not exe_found:
+        warnings.append(f"The start file {exe_path!r} isn't in the zip.")
+    if platform == "windows" and not exe_path.lower().endswith((".exe", ".bat")):
+        warnings.append("A Windows build should start with an .exe file.")
+    programs = sorted(n for n in names if n.lower().endswith(EXEC_SUFFIXES))[:50]
+    return {"files": len(infos), "unpacked_bytes": unpacked, "exe_found": exe_found,
+            "programs": programs, "warnings": warnings,
+            "ok": exe_found and unpacked <= MAX_UNPACKED_BYTES}
+
+
+UMU_VERSION = "1.4.4"
+UMU_URL = f"https://github.com/Open-Wine-Components/umu-launcher/releases/download/{UMU_VERSION}/umu-launcher-{UMU_VERSION}-zipapp.tar"
+
+
+def prepare_script(download_url: str, platform: str, exe_path: str) -> str:
+    """Root shell script run over SSH on a ready VM: download and unpack the build for the player,
+    note how to start it, and for Windows builds install umu-launcher and warm up Proton (so the
+    first start isn't a long black screen). Prints GZ_ORIGINAL_READY at the end."""
+    exe = clean_exe_path(exe_path)
+    q = shlex.quote
+    lines = [
+        "set -e",
+        f"D={GAME_DIR}",
+        'rm -rf "$D" && mkdir -p "$D"',
+        f"curl -fsSL --retry 3 -o /tmp/gz-build.zip {q(download_url)}",
+        # Python's zipfile (always present) instead of unzip; skips entries that would escape the folder.
+        "python3 - \"$D\" <<'PY'\n"
+        "import os, sys, zipfile\n"
+        "root = os.path.realpath(sys.argv[1])\n"
+        "with zipfile.ZipFile('/tmp/gz-build.zip') as z:\n"
+        "    for i in z.infolist():\n"
+        "        dest = os.path.realpath(os.path.join(root, i.filename))\n"
+        "        if dest == root or not dest.startswith(root + os.sep):\n"
+        "            continue\n"
+        "        z.extract(i, root)\n"
+        "        mode = (i.external_attr >> 16) & 0o777\n"
+        "        if mode and not i.is_dir():\n"
+        "            os.chmod(dest, mode | 0o600)\n"
+        "PY",
+        "rm -f /tmp/gz-build.zip",
+        f"printf '%s\\n' {q(platform)} > \"$D/.gz-platform\"",
+        f"printf '%s\\n' {q(exe)} > \"$D/.gz-exe\"",
+        f'chmod +x "$D"/{q(exe)} || true',
+        'chown -R player:player "$D"',
+        f"cat > /usr/local/bin/gamezone-original <<'GZEOF'\n{LAUNCH_SCRIPT}GZEOF",
+        "chmod 755 /usr/local/bin/gamezone-original",
+    ]
+    if platform == "windows":
+        lines += [
+            "if [ ! -x /opt/umu/umu-run ]; then",
+            "  mkdir -p /opt/umu",
+            f"  curl -fsSL --retry 3 {q(UMU_URL)} | tar -x -C /opt/umu --strip-components=1",
+            "  ln -sf /opt/umu/umu-run /usr/local/bin/umu-run",
+            "fi",
+            # Downloads UMU-Proton and creates the prefix now, before the player is billed.
+            "sudo -u player -H env GAMEID=umu-default WINEPREFIX=/home/player/.gz-prefix "
+            "timeout 900 /usr/local/bin/umu-run wineboot -u >/tmp/gz-proton-warmup.log 2>&1 || true",
+        ]
+    lines.append("echo GZ_ORIGINAL_READY")
+    return "\n".join(lines) + "\n"
+
+
+# Written by prepare_script as /usr/local/bin/gamezone-original; the kiosk's apps.json lists it.
+LAUNCH_SCRIPT = f"""#!/bin/bash
+# Starts the Gamezone Original the backend unpacked into {GAME_DIR} (Sunshine app "{APP_NAME}").
+D={GAME_DIR}
+[ -f "$D/.gz-exe" ] || exit 1
+P=$(head -1 "$D/.gz-platform"); EXE=$(head -1 "$D/.gz-exe")
+cd "$(dirname "$D/$EXE")"
+if [ "$P" = linux ]; then
+  exec "$D/$EXE"
+fi
+export GAMEID=umu-default WINEPREFIX=/home/player/.gz-prefix
+exec /usr/local/bin/umu-run "$D/$EXE"
+"""

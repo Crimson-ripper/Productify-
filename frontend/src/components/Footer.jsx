@@ -19,6 +19,8 @@ function PlayFooter() {
           <h5>{GZ_NAME}</h5>
           <Link to="/">Play</Link>
           <Link to="/games">Games</Link>
+          <Link to="/originals">Originals</Link>
+          <Link to="/originals/studio">Upload your game</Link>
           <Link to="/instances">My sessions</Link>
           <Link to="/legal/contact">Contact</Link>
         </div>

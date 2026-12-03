@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { MapPin, Cpu, Play, Square, Copy, AlertTriangle, RefreshCw } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { MapPin, Cpu, Play, Square, Copy, AlertTriangle, RefreshCw, Gift, X } from "lucide-react";
 import { api, money, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -28,6 +28,20 @@ export default function GamezonePlay({ downloadUrl }) {
   const [busy, setBusy] = useState(false);
   const [lowDismissed, setLowDismissed] = useState(false);
   const poll = useRef(null);
+  // ?original=<id>: play a Gamezone Original (pages/OriginalGame.jsx) instead of Steam/Epic.
+  const [params, setParams] = useSearchParams();
+  const originalId = params.get("original") || "";
+  const [original, setOriginal] = useState(null);
+
+  useEffect(() => {
+    if (!originalId) { setOriginal(null); return; }
+    api.get(`/originals/${originalId}`).then((r) => setOriginal({ ...r.data.game, viewer: r.data.viewer }), () => setOriginal(null));
+  }, [originalId, user]);
+  const clearOriginal = () => { params.delete("original"); setParams(params, { replace: true }); };
+  // Coming from an Original's Play button: bring the machine picker into view once it has loaded.
+  useEffect(() => {
+    if (originalId && enabled) document.getElementById("gz-play-title")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [originalId, enabled]);
 
   const loadMachines = useCallback(async (c) => {
     setLoadingList(true);
@@ -73,10 +87,10 @@ export default function GamezonePlay({ downloadUrl }) {
     if (!offerId) return;
     setBusy(true);
     try {
-      const res = await api.post("/gamezone/play", { offer_id: offerId, country });
+      const res = await api.post("/gamezone/play", { offer_id: offerId, country, ...(original ? { original_id: original.id } : {}) });
       setSession(res.data);
       setLowDismissed(false);
-      track("cta_click", { cta_name: "gamezone_play" });
+      track("cta_click", { cta_name: original ? "original_play" : "gamezone_play" });
     } catch (err) {
       toast.error(getErrorMessage(err, "Couldn't start the session"));
       if (err?.response?.status === 409) loadMachines(country);
@@ -127,7 +141,7 @@ export default function GamezonePlay({ downloadUrl }) {
             )}
             {session.status === "running" && (
               <>
-                <div className="gz-session-state"><span className="gz-dot on" /> Ready · {session.gpu} in {session.location}</div>
+                <div className="gz-session-state"><span className="gz-dot on" /> Ready · {session.original_title ? `${session.original_title} · ` : ""}{session.gpu} in {session.location}</div>
                 <div className="gz-code">
                   <span>Session code</span>
                   <b>{session.join_code}</b>
@@ -146,13 +160,15 @@ export default function GamezonePlay({ downloadUrl }) {
                   </p>
                 )}
                 <p className="gz-muted">
-                  Choose Steam or Epic in PG Connect after it connects (PG Connect 0.1.8 or newer). No PG Connect yet? <a href={downloadUrl} download>Download it</a>, then enter the code.
+                  {session.original_title
+                    ? `${session.original_title} starts by itself when PG Connect connects.`
+                    : "Choose Steam or Epic in PG Connect after it connects (PG Connect 0.1.8 or newer)."} No PG Connect yet? <a href={downloadUrl} download>Download it</a>, then enter the code.
                 </p>
                 <dl className="gz-meter">
                   <div><dt>Time</dt><dd>{fmtTime(session.runtime_seconds || 0)}</dd></div>
                   <div><dt>Cost so far</dt><dd>{money(session.cost || 0)}</dd></div>
                   <div><dt>Price</dt><dd>{money(session.hourly_price || 0)}/h</dd></div>
-                  {session.minutes_left != null && <div><dt>Credit left</dt><dd>about {fmtTime(session.minutes_left * 60)}</dd></div>}
+                  {session.minutes_left != null && <div><dt>{session.promo_only ? "Free time left" : "Credit left"}</dt><dd>about {fmtTime(session.minutes_left * 60)}</dd></div>}
                 </dl>
               </>
             )}
@@ -168,6 +184,18 @@ export default function GamezonePlay({ downloadUrl }) {
           </div>
         ) : (
           <div className="gz-picker">
+            {original && (
+              <div className="gz-original-banner">
+                <div>
+                  <span className="gz-original-label">Gamezone Original</span>
+                  <b>{original.title}</b>
+                  {original.promo_active && !original.viewer?.promo_claimed && original.viewer?.is_developer === false && (
+                    <span className="gz-original-free"><Gift size={14} /> First {original.promo_minutes} minutes free</span>
+                  )}
+                </div>
+                <button className="gz-icon-btn" onClick={clearOriginal} aria-label="Play your own Steam or Epic games instead"><X size={15} /></button>
+              </div>
+            )}
             <div className="gz-picker-row">
               <label className="gz-field">
                 <span><MapPin size={14} /> Region</span>
@@ -198,8 +226,12 @@ export default function GamezonePlay({ downloadUrl }) {
 
 
             <ul className="gz-terms">
-              <li>In PG Connect you choose Steam or Epic Games, and can switch between them while you play. You sign in to your own account and play games you own.</li>
-              <li>When the session ends, the machine is deleted with everything on it, including your sign-in. Progress is kept through Steam's and Epic's cloud saves.</li>
+              {original
+                ? <li>{original.title} is downloaded onto the machine before billing starts, and starts by itself in PG Connect.</li>
+                : <li>In PG Connect you choose Steam or Epic Games, and can switch between them while you play. You sign in to your own account and play games you own.</li>}
+              {original
+                ? <li>When the session ends, the machine is deleted with everything on it, including the game's saves, unless the game saves your progress online.</li>
+                : <li>When the session ends, the machine is deleted with everything on it, including your sign-in. Progress is kept through Steam's and Epic's cloud saves.</li>}
               <li>Billed per minute from your credits while the machine is ready. We warn you by popup and email when your credit is running low; the session ends when it runs out.</li>
             </ul>
 
