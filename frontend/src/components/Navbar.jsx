@@ -9,6 +9,7 @@ import { GZ_NAME, IS_PLAY, MAIN_URL, PLAY_URL } from "@/lib/site";
 // Compute journey first, then the marketplace.
 const NAV = IS_PLAY ? [
   { to: "/", label: "Play", testid: "nav-play-link" },
+  { to: "/games", label: "Games", testid: "nav-games-link" },
 ] : [
   { to: "/rent-compute", label: "Rent compute", testid: "nav-rent-compute-link" },
   { to: "/rentals", label: "GPU rentals", testid: "nav-rentals-link" },

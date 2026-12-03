@@ -45,6 +45,8 @@ import GpuRentalSpace from "@/pages/GpuRentalSpace";
 import Gamezone from "@/pages/Gamezone";
 import GameHostSelect from "@/pages/GameHostSelect";
 import GameSession from "@/pages/GameSession";
+import GameGuides from "@/pages/GameGuides";
+import GameGuide from "@/pages/GameGuide";
 import NotFound from "@/pages/NotFound";
 import PrivacyPolicy from "@/pages/policies/PrivacyPolicy";
 import Terms from "@/pages/policies/Terms";
@@ -71,6 +73,8 @@ const playRoutes = (
   <>
     <Route path="/" element={<Gamezone />} />
     <Route path="/gamezone" element={<Navigate to="/" replace />} />
+    <Route path="/games" element={<GameGuides />} />
+    <Route path="/games/:slug" element={<GameGuide />} />
     <Route path="/gamezone/select-host/:gameId" element={<ProtectedRoute><GameHostSelect /></ProtectedRoute>} />
     <Route path="/gamezone/session/:id" element={<ProtectedRoute><GameSession /></ProtectedRoute>} />
     <Route path="/login" element={<Login />} />

@@ -18,6 +18,7 @@ function PlayFooter() {
         <div className="footer-col">
           <h5>{GZ_NAME}</h5>
           <Link to="/">Play</Link>
+          <Link to="/games">Games</Link>
           <Link to="/instances">My sessions</Link>
           <Link to="/legal/contact">Contact</Link>
         </div>
