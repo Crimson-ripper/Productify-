@@ -223,9 +223,20 @@ class StudioTests(_Base):
         self.as_user("admin", role="admin")
         self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve"})
         self.assertEqual([x["slug"] for x in self.c.get("/api/originals").json()["games"]], ["star-garden"])
-        self.as_user("dev")  # an edit sends it back to draft, hidden until approved again
-        self.c.put(f"/api/originals/{g['id']}", json={"title": "Star Garden", "description": "Now with comets and more stars."})
-        self.assertEqual(self.c.get("/api/originals").json()["games"], [])
+        self.as_user("dev")  # an edit to a live game waits as an update; the live version stays
+        upd = self.c.put(f"/api/originals/{g['id']}", json={"title": "Star Garden", "description": "Now with comets and more stars."}).json()["game"]
+        self.assertTrue(upd["has_update"])
+        self.assertEqual(upd["description"], "Now with comets and more stars.")
+        live = self.c.get("/api/originals").json()["games"]
+        self.assertEqual(live[0]["description"], "A calm game about growing stars.")
+        self.assertEqual(self.c.post(f"/api/originals/{g['id']}/submit").json()["game"]["update_status"], "pending_review")
+        self.as_user("admin", role="admin")
+        queue = self.c.get("/api/admin/originals").json()["games"]
+        self.assertTrue(queue[0]["is_update"])
+        self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve"})
+        live = self.c.get("/api/originals").json()["games"]
+        self.assertEqual(live[0]["description"], "Now with comets and more stars.")
+        self.assertIsNone(self.db.originals.rows[0]["pending"])
 
     def test_others_cannot_edit(self):
         self.db.originals.rows.append(_game())
@@ -339,6 +350,100 @@ class SessionTests(_Base):
         row = self.db.instances.rows[0]
         self.assertEqual((row["status"], row["end_reason"]), ("terminated", "the free play time ended"))
         self.assertEqual(self.db.users.rows[2]["compute_credits"], 0.0)  # the visitor paid nothing
+
+
+class ImportTests(_Base):
+    def setUp(self):
+        super().setUp()
+        self._dl = (server._download_to_r2, server._github_latest, server.spawn)
+        self.downloads = []
+        server._download_to_r2 = lambda url, key: self.downloads.append((url, key)) or 5000
+        self.jobs = []
+        server.spawn = self.jobs.append
+
+    def tearDown(self):
+        server._download_to_r2, server._github_latest, server.spawn = self._dl
+        super().tearDown()
+
+    def run_jobs(self):
+        while self.jobs:
+            asyncio.run(self.jobs.pop(0))
+
+    def test_build_from_dropbox_link(self):
+        self.db.originals.rows.append(_game(status="draft", builds={}))
+        self.as_user("dev")
+        bad = self.c.post("/api/originals/og-1/builds/linux/link", json={"url": "ftp://x/y.zip", "exe": "g.sh"})
+        self.assertEqual(bad.status_code, 400)
+        r = self.c.post("/api/originals/og-1/builds/linux/link", json={"url": "https://www.dropbox.com/s/a/g.zip?dl=0", "exe": "Game/g.sh"})
+        self.assertEqual(r.json()["game"]["imports"]["linux"]["state"], "running")
+        self.run_jobs()
+        self.assertTrue(self.downloads[0][0].endswith("dl=1"))
+        g = self.db.originals.rows[0]
+        self.assertEqual((g["builds"]["linux"]["exe"], g["builds"]["linux"]["size"], g["imports"]["linux"]["state"]), ("Game/g.sh", 5000, "done"))
+
+    def test_link_failure_is_reported(self):
+        def boom(url, key):
+            raise ValueError("That link didn't give a .zip file (it may be a web page). Use a direct download link.")
+        server._download_to_r2 = boom
+        self.db.originals.rows.append(_game(status="draft", builds={}))
+        self.as_user("dev")
+        self.c.post("/api/originals/og-1/builds/windows/link", json={"url": "https://example.com/page", "exe": "G.exe"})
+        self.run_jobs()
+        self.assertEqual(self.db.originals.rows[0]["imports"]["windows"]["state"], "failed")
+        self.assertNotIn("windows", self.db.originals.rows[0]["builds"])
+
+    def test_github_release_becomes_update_of_live_game(self):
+        self.db.originals.rows.append(_game())  # live, with a Windows build
+        self.as_user("dev")
+        cfg = self.c.put("/api/originals/og-1/github", json={"repo": "https://github.com/kite/star-garden", "windows_match": "win",
+                                                             "windows_exe": "Star/Star.exe"}).json()["game"]["github"]
+        self.assertEqual(cfg["repo"], "kite/star-garden")
+        server._github_latest = lambda repo: {"tag_name": "v1.2", "assets": [
+            {"name": "star-win.zip", "browser_download_url": "https://github.com/kite/star-garden/releases/download/v1.2/star-win.zip"},
+            {"name": "star-linux.zip", "browser_download_url": "https://x/linux.zip"}]}
+        res = self.c.post("/api/originals/og-1/github/fetch").json()
+        self.assertEqual((res["release"], res["started"]), ("v1.2", ["windows"]))
+        self.run_jobs()
+        g = self.db.originals.rows[0]
+        self.assertEqual(g["builds"]["windows"]["key"], "originals/og-1/builds/windows-a.zip")  # live build untouched
+        self.assertEqual(g["pending"]["builds__windows"]["tag"], "v1.2")
+        self.assertEqual(g["github"]["windows_tag"], "v1.2")
+        self.assertEqual(self.c.post("/api/originals/og-1/github/fetch").json()["started"], [])  # already on v1.2
+
+    def test_webhook_needs_signature(self):
+        import hashlib as h
+        import hmac
+        self.db.originals.rows.append(_game(github={"repo": "kite/x", "secret": "s3cret", "windows_exe": "a.exe", "windows_match": ""}))
+        body = b'{"action":"published"}'
+        self.assertEqual(self.c.post("/api/originals/og-1/github/hook", content=body, headers={"X-GitHub-Event": "release"}).status_code, 401)
+        sig = "sha256=" + hmac.new(b"s3cret", body, h.sha256).hexdigest()
+        server._github_latest = lambda repo: {"tag_name": "v2", "assets": [{"name": "x.zip", "browser_download_url": "https://x/x.zip"}]}
+        r = self.c.post("/api/originals/og-1/github/hook", content=body, headers={"X-GitHub-Event": "release", "X-Hub-Signature-256": sig})
+        self.assertEqual(r.json()["started"], ["windows"])
+
+
+class ScanTests(unittest.TestCase):
+    def test_scan_build_reads_zip_from_r2(self):
+        data = _zip({"Star/Star.exe": b"MZ" + b"x" * 100}).getvalue()
+
+        class R2:
+            def head_object(self, Bucket, Key):
+                return {"ContentLength": len(data)}
+
+            def get_object(self, Bucket, Key, Range=None):
+                if Range:
+                    a, b = map(int, Range.split("=")[1].split("-"))
+                    return {"Body": io.BytesIO(data[a:b + 1])}
+                return {"Body": io.BytesIO(data)}
+
+        orig = server.init_r2_storage
+        server.init_r2_storage = lambda: R2()
+        try:
+            out = server._scan_build("k", "Star/Star.exe", "windows")
+        finally:
+            server.init_r2_storage = orig
+        self.assertTrue(out["ok"])
+        self.assertEqual(len(out["sha256"]), 64)
 
 
 class ReaperTests(_Base):

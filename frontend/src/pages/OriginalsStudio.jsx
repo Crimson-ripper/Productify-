@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Upload, Trash2, Send, Gift, Coins, ShieldCheck } from "lucide-react";
+import { Upload, Trash2, Send, Gift, Coins, ShieldCheck, Link2, Github, RefreshCw } from "lucide-react";
 import SEO from "@/components/SEO";
-import { api, money, getErrorMessage } from "@/lib/api";
+import { API, api, money, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { GZ_NAME } from "@/lib/site";
 import { toast } from "sonner";
@@ -66,6 +66,129 @@ function DetailsForm({ game, onSaved, submitLabel }) {
   );
 }
 
+const PLATFORM_NAME = { windows: "Windows", linux: "Linux" };
+const EXE_HINT = { windows: "MyGame/MyGame.exe", linux: "MyGame/MyGame.x86_64" };
+
+async function uploadFile(gameId, kind, file, exe, onPct) {
+  const contentType = kind === "windows" || kind === "linux" ? "application/zip" : file.type;
+  const up = await api.post(`/originals/${gameId}/upload`, { kind, filename: file.name, size: file.size, content_type: contentType });
+  await putFile(up.data.upload_url, file, up.data.content_type, onPct);
+  return (await api.post(`/originals/${gameId}/files`, { kind, key: up.data.key, exe })).data.game;
+}
+
+const linkBuild = async (gameId, platform, url, exe) =>
+  (await api.post(`/originals/${gameId}/builds/${platform}/link`, { url, exe })).data.game;
+
+const saveGithub = async (gameId, platform, repo, match, exe) => {
+  const body = { repo, windows_match: "", windows_exe: "", linux_match: "", linux_exe: "", [`${platform}_match`]: match, [`${platform}_exe`]: exe };
+  await api.put(`/originals/${gameId}/github`, body);
+  return api.post(`/originals/${gameId}/github/fetch`);
+};
+
+function ImportState({ imp }) {
+  if (!imp) return null;
+  const from = imp.source === "github" ? `GitHub ${imp.repo || ""} ${imp.tag || ""}`.trim() : `link${imp.from ? ` (${imp.from})` : ""}`;
+  if (imp.state === "running") return <p className="gzo-import run"><RefreshCw size={13} className="spin" /> Downloading from {from}… this can take a few minutes for big games.</p>;
+  if (imp.state === "failed") return <p className="gzo-import bad">Download from {from} failed: {imp.error}</p>;
+  return <p className="gzo-import ok">Fetched from {from}.</p>;
+}
+
+// Upload a file or paste a link for one platform's build.
+function BuildSource({ game, platform, onChange }) {
+  const [mode, setMode] = useState("file");
+  const [url, setUrl] = useState("");
+  const [exe, setExe] = useState(game.builds?.[platform]?.exe || "");
+  const [busy, setBusy] = useState(false);
+  const fetchLink = async () => {
+    if (!url.trim() || !exe.trim()) { toast.error("Paste the link and the path of the file that starts the game."); return; }
+    setBusy(true);
+    try {
+      onChange(await linkBuild(game.id, platform, url, exe));
+      toast.success("Downloading the build. You can keep working; it shows here when it's done.");
+      setUrl("");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Couldn't use that link"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="gzo-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={mode === "file"} className={mode === "file" ? "on" : ""} onClick={() => setMode("file")}><Upload size={13} /> Upload a file</button>
+        <button type="button" role="tab" aria-selected={mode === "link"} className={mode === "link" ? "on" : ""} onClick={() => setMode("link")}><Link2 size={13} /> Paste a link</button>
+      </div>
+      {mode === "file" ? (
+        <FileUpload game={game} kind={platform} label={`${PLATFORM_NAME[platform]} build`} accept=".zip" needsExe onDone={onChange} />
+      ) : (
+        <div className="gzo-upload">
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… direct link to a .zip (Dropbox and Google Drive links work)" aria-label="Download link" />
+          <input value={exe} onChange={(e) => setExe(e.target.value)} placeholder={EXE_HINT[platform]} aria-label="File that starts the game, inside the zip" />
+          <button type="button" className="secondary-button" onClick={fetchLink} disabled={busy}><Link2 size={14} /> Fetch</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+// Builds from a public GitHub repository's latest release, plus a webhook for automatic updates.
+function GithubPanel({ game, onChange }) {
+  const gh = game.github || {};
+  const [f, setF] = useState({ repo: gh.repo || "", windows_match: gh.windows_match || "", windows_exe: gh.windows_exe || "",
+                               linux_match: gh.linux_match || "", linux_exe: gh.linux_exe || "" });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async (thenFetch) => {
+    setBusy(true);
+    try {
+      let r = await api.put(`/originals/${game.id}/github`, f);
+      onChange(r.data.game);
+      if (thenFetch) {
+        r = await api.post(`/originals/${game.id}/github/fetch`, null, { params: { force: thenFetch === "force" } });
+        onChange(r.data.game);
+        toast.success(r.data.started.length ? `Fetching ${r.data.release}: ${r.data.started.join(", ")}` : `Nothing new. ${r.data.skipped.join("; ")}`);
+      } else {
+        toast.success("GitHub settings saved");
+      }
+    } catch (err) {
+      toast.error(getErrorMessage(err, "GitHub didn't work"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const hook = `${API}/originals/${game.id}/github/hook`;
+  return (
+    <div className="gzo-build gzo-github">
+      <div className="gzo-build-head"><b><Github size={15} /> GitHub releases</b><span className="gzo-muted">public repositories</span></div>
+      <p className="gzo-muted">We take the .zip files attached to your repository's latest release. Put a word that's in each file's name (e.g. "windows", "linux") so we pick the right one.</p>
+      <label className="gzo-field">Repository<input value={f.repo} onChange={set("repo")} placeholder="owner/name or https://github.com/owner/name" /></label>
+      {["windows", "linux"].map((p) => (
+        <div key={p} className="gzo-form-row">
+          <label className="gzo-field">{PLATFORM_NAME[p]}: .zip name contains<input value={f[`${p}_match`]} onChange={set(`${p}_match`)} placeholder={p} /></label>
+          <label className="gzo-field">{PLATFORM_NAME[p]}: start file<input value={f[`${p}_exe`]} onChange={set(`${p}_exe`)} placeholder={`${EXE_HINT[p]} (leave empty to skip)`} /></label>
+        </div>
+      ))}
+      <div className="gzo-row">
+        <button type="button" className="primary-button" onClick={() => save(true)} disabled={busy}><RefreshCw size={14} /> Save and get latest release</button>
+        <button type="button" className="secondary-button" onClick={() => save(false)} disabled={busy}>Save only</button>
+        {gh.repo && <button type="button" className="secondary-button" onClick={() => save("force")} disabled={busy}>Fetch again</button>}
+      </div>
+      {gh.repo && (
+        <details className="gzo-hook">
+          <summary>Update automatically on every new release</summary>
+          <ol>
+            <li>In GitHub, open {gh.repo} → Settings → Webhooks → Add webhook.</li>
+            <li>Payload URL: <code>{hook}</code></li>
+            <li>Content type: application/json. Secret: <code>{gh.secret}</code></li>
+            <li>Choose "Let me select individual events", tick only <b>Releases</b>, and save.</li>
+          </ol>
+          <p className="gzo-muted">Each new release is downloaded as an update. Players keep the current version until we approve the update.</p>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function FileUpload({ game, kind, label, accept, needsExe, onDone }) {
   const [file, setFile] = useState(null);
   const [exe, setExe] = useState(game.builds?.[kind]?.exe || "");
@@ -75,11 +198,7 @@ function FileUpload({ game, kind, label, accept, needsExe, onDone }) {
     if (needsExe && !exe.trim()) { toast.error("Enter the path of the file that starts the game."); return; }
     try {
       setPct(0);
-      const contentType = needsExe ? "application/zip" : file.type;
-      const up = await api.post(`/originals/${game.id}/upload`, { kind, filename: file.name, size: file.size, content_type: contentType });
-      await putFile(up.data.upload_url, file, up.data.content_type, setPct);
-      const r = await api.post(`/originals/${game.id}/files`, { kind, key: up.data.key, exe });
-      onDone(r.data.game);
+      onDone(await uploadFile(game.id, kind, file, exe, setPct));
       setFile(null);
       toast.success(`${label} uploaded`);
     } catch (err) {
@@ -141,7 +260,14 @@ function GameEditor({ game, rules, onChange }) {
   return (
     <div className="gzo-editor">
       {game.review_notes && <p className="gzo-notes"><b>Note from our review:</b> {game.review_notes}</p>}
-      {live && <p className="gzo-muted">Any change you make here takes the game off the list until you submit it again and we approve it.</p>}
+      {live && !game.has_update && <p className="gzo-muted">Changes to a live game wait as an update: players keep the current version until we approve it.</p>}
+      {live && game.has_update && (
+        <p className={`gzo-update u-${game.update_status}`}>
+          {game.update_status === "pending_review" ? "Your update is in review. Players have the current version until we approve it."
+            : game.update_status === "rejected" ? "Your update needs changes (see the note above). Players still have the current version."
+            : "You have changes that aren't live yet. Submit them for review below."}
+        </p>
+      )}
 
       <h4>Details</h4>
       <DetailsForm game={game} onSaved={onChange} submitLabel="Save details" />
@@ -160,9 +286,11 @@ function GameEditor({ game, rules, onChange }) {
             )}
           </div>
           {game.builds?.[p] && <ScanResult scan={game.builds[p].scan} />}
-          <FileUpload game={game} kind={p} label={`${p === "windows" ? "Windows" : "Linux"} build`} accept=".zip" needsExe onDone={onChange} />
+          <ImportState imp={game.imports?.[p]} />
+          <BuildSource game={game} platform={p} onChange={onChange} />
         </div>
       ))}
+      <GithubPanel game={game} onChange={onChange} />
 
       <h4>Cover and screenshots</h4>
       <div className="gzo-media">
@@ -178,13 +306,13 @@ function GameEditor({ game, rules, onChange }) {
       <FileUpload game={game} kind="cover" label="Cover" accept="image/jpeg,image/png,image/webp" onDone={onChange} />
       <FileUpload game={game} kind="screenshot" label="Screenshot" accept="image/jpeg,image/png,image/webp" onDone={onChange} />
 
-      {game.status === "draft" && (
+      {(game.status === "draft" || (live && game.has_update && game.update_status !== "pending_review")) && (
         <div className="gzo-submit">
           <label className="gzo-check"><input type="checkbox" id={`own-${game.id}`} /> I made this game or have the right to publish it, and it contains no malware.</label>
           <button className="primary-button" onClick={() => {
             if (!document.getElementById(`own-${game.id}`).checked) { toast.error("Tick the box to confirm you have the rights."); return; }
             call("/submit", undefined, "Submitted. We'll review it and let you know.");
-          }}><Send size={14} /> Submit for review</button>
+          }}><Send size={14} /> {live ? "Submit update for review" : "Submit for review"}</button>
         </div>
       )}
 
@@ -223,6 +351,97 @@ function GameEditor({ game, rules, onChange }) {
         </>
       )}
     </div>
+  );
+}
+
+// "Add a game": details plus the game file (upload, link or GitHub) in one form.
+function NewGame({ onCreated, onCancel }) {
+  const [f, setF] = useState({ title: "", tagline: "", genre: "", tags: "", description: "" });
+  const [platform, setPlatform] = useState("windows");
+  const [mode, setMode] = useState("file");
+  const [file, setFile] = useState(null);
+  const [url, setUrl] = useState("");
+  const [repo, setRepo] = useState("");
+  const [match, setMatch] = useState("");
+  const [exe, setExe] = useState("");
+  const [step, setStep] = useState(null);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const create = async (e) => {
+    e.preventDefault();
+    const hasSource = mode === "file" ? !!file : mode === "link" ? !!url.trim() : !!repo.trim();
+    if (hasSource && !exe.trim()) { toast.error("Enter the path of the file that starts the game, inside the zip."); return; }
+    let game;
+    try {
+      setStep("Creating the game…");
+      game = (await api.post("/originals", { ...f, tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean) })).data.game;
+      if (hasSource) {
+        if (mode === "file") {
+          game = await uploadFile(game.id, platform, file, exe, (pct) => setStep(`Uploading the game file… ${pct}%`));
+        } else if (mode === "link") {
+          setStep("Starting the download…");
+          game = await linkBuild(game.id, platform, url, exe);
+        } else {
+          setStep("Checking the latest GitHub release…");
+          const r = await saveGithub(game.id, platform, repo, match, exe);
+          game = r.data.game;
+          if (!r.data.started.length) toast.error(`No build fetched: ${r.data.skipped.join("; ") || "no matching .zip"}`);
+        }
+      }
+      toast.success(hasSource ? "Game created. Now add a cover, then submit it for review." : "Game created. Add its game file below.");
+      onCreated(game);
+    } catch (err) {
+      toast.error(getErrorMessage(err, game ? "The game was created, but its file didn't arrive" : "Couldn't create the game"));
+      if (game) onCreated(game);
+    } finally {
+      setStep(null);
+    }
+  };
+  return (
+    <section className="gzg-box">
+      <h2>Add a game</h2>
+      <form className="gzo-form" onSubmit={create}>
+        <label>Title<input value={f.title} onChange={set("title")} required minLength={2} maxLength={60} /></label>
+        <label>One-line pitch<input value={f.tagline} onChange={set("tagline")} maxLength={120} placeholder="A cosy puzzle game about growing stars" /></label>
+        <div className="gzo-form-row">
+          <label>Genre<input value={f.genre} onChange={set("genre")} maxLength={40} placeholder="Puzzle" /></label>
+          <label>Tags (comma separated)<input value={f.tags} onChange={set("tags")} placeholder="cosy, singleplayer" /></label>
+        </div>
+        <label>Description<textarea value={f.description} onChange={set("description")} rows={5} maxLength={4000}
+                                    placeholder="What is the game, how do you play it, which controls does it use?" /></label>
+
+        <fieldset className="gzo-filebox">
+          <legend>Game file</legend>
+          <div className="gzo-form-row">
+            <label>Platform
+              <select value={platform} onChange={(e) => setPlatform(e.target.value)}>
+                <option value="windows">Windows</option>
+                <option value="linux">Linux</option>
+              </select>
+            </label>
+            <label>File that starts the game, inside the zip<input value={exe} onChange={(e) => setExe(e.target.value)} placeholder={EXE_HINT[platform]} /></label>
+          </div>
+          <div className="gzo-tabs" role="tablist">
+            {[["file", Upload, "Upload a file"], ["link", Link2, "Paste a link"], ["github", Github, "GitHub release"]].map(([k, Icon, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={mode === k} className={mode === k ? "on" : ""} onClick={() => setMode(k)}><Icon size={13} /> {label}</button>
+            ))}
+          </div>
+          {mode === "file" && <input type="file" accept=".zip" onChange={(e) => setFile(e.target.files?.[0] || null)} aria-label="Game .zip file" />}
+          {mode === "link" && <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… direct link to a .zip (Dropbox and Google Drive links work)" aria-label="Download link" />}
+          {mode === "github" && (
+            <div className="gzo-form-row">
+              <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="owner/name (public repository)" aria-label="GitHub repository" />
+              <input value={match} onChange={(e) => setMatch(e.target.value)} placeholder={`.zip name contains, e.g. ${platform}`} aria-label="Release file name contains" />
+            </div>
+          )}
+          <p className="gzo-muted">A .zip of the whole game folder, up to 4 GB. You can add the other platform and change files later.</p>
+        </fieldset>
+
+        <div className="gzo-row">
+          <button className="primary-button" disabled={!!step}>{step || "Create game"}</button>
+          <button type="button" className="secondary-button" onClick={onCancel} disabled={!!step}>Cancel</button>
+        </div>
+      </form>
+    </section>
   );
 }
 
@@ -285,14 +504,14 @@ function ReviewQueue() {
         <div key={g.id} className="gzo-review-item">
           <div className="gzo-build-head">
             <b><Link to={`/originals/${g.slug}`}>{g.title}</Link></b>
-            <span>by {g.developer_name} · {STATUS[g.status]}{g.reports ? ` · ${g.reports} report${g.reports === 1 ? "" : "s"}` : ""}</span>
+            <span>by {g.developer_name} · {g.is_update ? "Update of a live game" : STATUS[g.status]}{g.reports ? ` · ${g.reports} report${g.reports === 1 ? "" : "s"}` : ""}</span>
           </div>
           {Object.entries(g.builds || {}).map(([p, b]) => (
             <div key={p}><b>{p}</b> · {b.exe} · {gb(b.size)} <ScanResult scan={b.scan} /></div>
           ))}
           <div className="gzo-row">
-            {g.status !== "approved" && <button className="primary-button" onClick={() => review(g, "approve")}>Approve</button>}
-            {g.status === "pending_review" && <button className="secondary-button" onClick={() => review(g, "reject")}>Ask for changes</button>}
+            {(g.status !== "approved" || g.is_update) && <button className="primary-button" onClick={() => review(g, "approve")}>{g.is_update ? "Approve update" : "Approve"}</button>}
+            {(g.status === "pending_review" || g.is_update) && <button className="secondary-button" onClick={() => review(g, "reject")}>Ask for changes</button>}
             {g.status !== "removed" && <button className="secondary-button" onClick={() => review(g, "remove")}>Remove</button>}
             <button className="secondary-button" onClick={() => api.post(`/admin/originals/${g.id}/scan`).then(() => toast.success("Checking again; reload in a minute."))}>Run checks again</button>
           </div>
@@ -309,6 +528,12 @@ export default function OriginalsStudio() {
   const [creating, setCreating] = useState(false);
   const load = useCallback(() => api.get("/originals/studio/mine").then((r) => setData(r.data), () => setData({ games: [], rules: null })), []);
   useEffect(() => { load(); }, [load]);
+  const downloading = data?.games?.some((g) => Object.values(g.imports || {}).some((i) => i?.state === "running"));
+  useEffect(() => {
+    if (!downloading) return undefined;
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [downloading, load]);
   const replace = (g) => setData((d) => ({ ...d, games: d.games.some((x) => x.id === g.id) ? d.games.map((x) => (x.id === g.id ? g : x)) : [g, ...d.games] }));
   const isAdmin = ["admin", "sub-admin"].includes(user?.role);
 
@@ -328,10 +553,7 @@ export default function OriginalsStudio() {
         {data?.rules && (
           <>
             {creating ? (
-              <section className="gzg-box">
-                <h2>New game</h2>
-                <DetailsForm onSaved={(g) => { replace(g); setCreating(false); setOpen(g.id); }} submitLabel="Create game" />
-              </section>
+              <NewGame onCreated={(g) => { replace(g); setCreating(false); setOpen(g.id); }} onCancel={() => setCreating(false)} />
             ) : (
               <button className="primary-button gzo-new" onClick={() => setCreating(true)}><Upload size={15} /> Add a game</button>
             )}

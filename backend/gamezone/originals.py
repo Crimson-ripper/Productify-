@@ -219,3 +219,74 @@ fi
 export GAMEID=umu-default WINEPREFIX=/home/player/.gz-prefix
 exec /usr/local/bin/umu-run "$D/$EXE"
 """
+
+
+# ---- Builds from a link or a public GitHub repository (2026-12-03) ----
+import hashlib as _hashlib  # noqa: E402
+import hmac as _hmac  # noqa: E402
+import ipaddress as _ip  # noqa: E402
+import socket as _socket  # noqa: E402
+from urllib.parse import urlparse as _urlparse, parse_qs as _parse_qs, urlencode as _urlencode  # noqa: E402
+
+REPO_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}")
+
+
+def direct_link(url: str) -> str:
+    """Turn common share links into direct downloads (Dropbox, Google Drive); others pass through."""
+    u = (url or "").strip()
+    p = _urlparse(u)
+    if p.scheme not in ("https", "http") or not p.hostname:
+        raise ValueError("Paste a full link starting with https://")
+    host = p.hostname.lower()
+    if host.endswith("dropbox.com"):
+        q = _parse_qs(p.query)
+        q["dl"] = ["1"]
+        return p._replace(query=_urlencode(q, doseq=True)).geturl()
+    if host == "drive.google.com":
+        m = re.search(r"/file/d/([A-Za-z0-9_-]{10,})", p.path) or re.search(r"[?&]id=([A-Za-z0-9_-]{10,})", u)
+        if m:
+            return f"https://drive.usercontent.google.com/download?id={m.group(1)}&export=download&confirm=t"
+    return u
+
+
+def public_host(host: str) -> bool:
+    """True only if every address the host resolves to is on the public internet (no internal
+    networks, loopback or cloud metadata), so a pasted link can't reach our own systems."""
+    try:
+        infos = _socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    addrs = {i[4][0] for i in infos}
+    return bool(addrs) and all(_ip.ip_address(a.split("%")[0]).is_global for a in addrs)
+
+
+def pick_asset(assets: list, match: str):
+    """The release's .zip whose name contains `match` (case-insensitive); the only .zip if no match is given."""
+    zips = [a for a in assets or [] if str(a.get("name", "")).lower().endswith(".zip")]
+    if match:
+        zips = [a for a in zips if match.lower() in a["name"].lower()]
+    return zips[0] if len(zips) == 1 or (match and zips) else None
+
+
+def github_signature_ok(secret: str, body: bytes, header: str) -> bool:
+    if not secret or not header or not header.startswith("sha256="):
+        return False
+    want = "sha256=" + _hmac.new(secret.encode(), body, _hashlib.sha256).hexdigest()
+    return _hmac.compare_digest(want, header)
+
+
+def pending_key(field: str) -> str:
+    """Field names of a live game's waiting update are stored with "__" for "." (Mongo keys can't hold dots)."""
+    return field.replace(".", "__")
+
+
+def with_pending(g: dict) -> dict:
+    """The game as it will look once its waiting update is approved."""
+    out = dict(g)
+    out["builds"] = dict(g.get("builds") or {})
+    for k, v in (g.get("pending") or {}).items():
+        if k.startswith("builds__"):
+            out["builds"][k[len("builds__"):]] = v
+        else:
+            out[k] = v
+    return out

@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
 import hashlib
+import io
+import json
 import os, re, sys, time, subprocess, uuid, jwt, bcrypt, httpx, requests, logging, secrets, random, asyncio
 
 logging.basicConfig(level=logging.INFO)
@@ -4769,8 +4771,13 @@ def _original_public(g: dict) -> dict:
 
 
 def _original_owner_view(g: dict) -> dict:
+    live = g
+    g = gzo.with_pending(g)
     out = _original_public(g)
-    out.update({k: g.get(k) for k in ("review_notes", "created_at", "updated_at", "submitted_at")})
+    out.update({k: g.get(k) for k in ("review_notes", "created_at", "updated_at", "submitted_at", "update_status", "imports")})
+    out["has_update"] = bool(live.get("pending"))
+    gh = dict(g.get("github") or {})
+    out["github"] = gh or None
     out["promo_balance"] = gzo.money(g.get("promo_balance"))
     out["play_seconds"] = int(g.get("play_seconds") or 0)
     out["can_monetize"] = gzo.can_monetize(g.get("play_seconds"))
@@ -4872,8 +4879,10 @@ async def originals_media(original_id: str, name: str):
     """Covers and screenshots: a redirect to a short-lived link to the file in R2."""
     if not re.fullmatch(r"[a-f0-9]{16}\.(jpg|png|webp)", name):
         raise HTTPException(404, "Not found")
-    g = await db.originals.find_one({"id": original_id}, {"_id": 0, "cover_key": 1, "screenshot_keys": 1}) or {}
-    key = next((k for k in [g.get("cover_key"), *(g.get("screenshot_keys") or [])] if k and k.endswith("/" + name)), None)
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0, "cover_key": 1, "screenshot_keys": 1, "pending": 1}) or {}
+    p = g.get("pending") or {}
+    keys = [g.get("cover_key"), *(g.get("screenshot_keys") or []), p.get("cover_key"), *(p.get("screenshot_keys") or [])]
+    key = next((k for k in keys if k and k.endswith("/" + name)), None)
     url = generate_r2_presigned_download(key, expires_in=3600) if key else None
     if not url:
         raise HTTPException(404, "Not found")
@@ -4903,13 +4912,19 @@ async def originals_create(data: OriginalInput, user=Depends(current_user)):
 
 
 async def _changed(g: dict, fields: dict) -> dict:
-    """Save a developer's change. A game that is live (or was rejected) goes back to draft: it is
-    hidden until the developer submits it again and an admin approves it."""
+    """Save a developer's change. On a live game it waits as an update (the live version stays
+    playable) until the developer submits it and an admin approves it. A game in review or rejected
+    goes back to draft."""
     if g.get("status") == "removed":
         raise HTTPException(409, "This game was removed by Productify.")
-    if g.get("status") in ("approved", "rejected", "pending_review"):
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if g.get("status") == "approved":
+        pending = {**(g.get("pending") or {}), **{gzo.pending_key(k): v for k, v in fields.items()}}
+        await db.originals.update_one({"id": g["id"]}, {"$set": {"pending": pending, "update_status": "draft", "updated_at": now_iso}})
+        return {"game": _original_owner_view(await db.originals.find_one({"id": g["id"]}, {"_id": 0}))}
+    if g.get("status") in ("rejected", "pending_review"):
         fields["status"] = "draft"
-    fields["updated_at"] = datetime.now(timezone.utc).isoformat()
+    fields["updated_at"] = now_iso
     await db.originals.update_one({"id": g["id"]}, {"$set": fields})
     return {"game": _original_owner_view(await db.originals.find_one({"id": g["id"]}, {"_id": 0}))}
 
@@ -5030,19 +5045,28 @@ def _scan_build(key: str, exe: str, platform: str) -> dict:
 
 async def originals_scan(original_id: str):
     g = await db.originals.find_one({"id": original_id}, {"_id": 0}) or {}
-    for platform, b in (g.get("builds") or {}).items():
-        if not b:
+    targets = [(f"builds.{p}", p, b) for p, b in (g.get("builds") or {}).items()]
+    targets += [(f"pending.{k}", k[len("builds__"):], b) for k, b in (g.get("pending") or {}).items() if k.startswith("builds__")]
+    for path, platform, b in targets:
+        if not b or b.get("scan"):
             continue
         try:
             scan = await asyncio.to_thread(_scan_build, b["key"], b["exe"], platform)
         except Exception as e:
             scan = {"at": datetime.now(timezone.utc).isoformat(), "ok": False, "warnings": [f"The check failed ({type(e).__name__})."]}
-        await db.originals.update_one({"id": original_id}, {"$set": {f"builds.{platform}.scan": scan}})
+        await db.originals.update_one({"id": original_id}, {"$set": {f"{path}.scan": scan}})
 
 
 @api.post("/originals/{original_id}/submit")
 async def originals_submit(original_id: str, user=Depends(current_user)):
     g = await _my_original(original_id, user)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if g.get("status") == "approved":
+        if not g.get("pending") or g.get("update_status") == "pending_review":
+            raise HTTPException(409, "There's no change waiting to be submitted.")
+        await db.originals.update_one({"id": g["id"]}, {"$set": {"update_status": "pending_review", "submitted_at": now_iso}})
+        spawn(originals_scan(g["id"]))
+        return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
     if g.get("status") != "draft":
         raise HTTPException(409, "This game is already in review or live.")
     missing = [what for what, ok in (("a description of at least 20 characters", len(g.get("description") or "") >= 20),
@@ -5054,6 +5078,198 @@ async def originals_submit(original_id: str, user=Depends(current_user)):
     await db.originals.update_one({"id": g["id"]}, {"$set": {"status": "pending_review", "submitted_at": now_iso, "updated_at": now_iso}})
     spawn(originals_scan(g["id"]))
     return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
+
+
+class OriginalLinkInput(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+    exe: str = Field(max_length=300)
+
+
+class OriginalGithubInput(BaseModel):
+    repo: str = Field(min_length=3, max_length=140)  # owner/name, public
+    windows_match: str = Field("", max_length=60)
+    windows_exe: str = Field("", max_length=300)
+    linux_match: str = Field("", max_length=60)
+    linux_exe: str = Field("", max_length=300)
+
+
+class _ZipStream(io.RawIOBase):
+    """Reads a download for upload_fileobj: stops past the size limit and refuses anything that isn't a zip."""
+
+    def __init__(self, raw, limit: int):
+        self.raw, self.limit, self.size = raw, limit, 0
+
+    def readable(self):
+        return True
+
+    def read(self, n=-1):
+        data = self.raw.read(n if n and n > 0 else 1 << 20)
+        if self.size == 0 and data and not data.startswith(b"PK"):
+            raise ValueError("That link didn't give a .zip file (it may be a web page). Use a direct download link.")
+        self.size += len(data)
+        if self.size > self.limit:
+            raise ValueError(f"The file is bigger than {self.limit // 1024 ** 3} GB.")
+        return data
+
+
+def _download_to_r2(url: str, key: str) -> int:
+    """Stream a public link into R2 without storing it on our server. Every redirect is checked too."""
+    from urllib.parse import urljoin, urlparse
+    session, cur = requests.Session(), url
+    for _ in range(6):
+        if not gzo.public_host(urlparse(cur).hostname or ""):
+            raise ValueError("That link points to a private address; use a public download link.")
+        r = session.get(cur, stream=True, timeout=(15, 120), allow_redirects=False,
+                        headers={"User-Agent": "Productify-Gamezone/1.0"})
+        if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("Location"):
+            cur = urljoin(cur, r.headers["Location"])
+            r.close()
+            continue
+        break
+    else:
+        raise ValueError("The link redirected too many times.")
+    if r.status_code != 200:
+        raise ValueError(f"The link answered with HTTP {r.status_code}.")
+    if int(r.headers.get("Content-Length") or 0) > gzo.MAX_BUILD_BYTES:
+        raise ValueError(f"The file is bigger than {gzo.MAX_BUILD_BYTES // 1024 ** 3} GB.")
+    r.raw.decode_content = True
+    stream = _ZipStream(r.raw, gzo.MAX_BUILD_BYTES)
+    init_r2_storage().upload_fileobj(stream, R2_BUCKET_NAME, key, ExtraArgs={"ContentType": "application/zip"})
+    return stream.size
+
+
+async def originals_import(original_id: str, platform: str, url: str, exe: str, source: dict):
+    """Background job: copy a build from a link into R2, then record it like an upload."""
+    started = datetime.now(timezone.utc).isoformat()
+    await db.originals.update_one({"id": original_id}, {"$set": {f"imports.{platform}": {"state": "running", "at": started, **source}}})
+    try:
+        key = f"originals/{original_id}/builds/{platform}-{uuid.uuid4().hex[:16]}.zip"
+        size = await asyncio.to_thread(_download_to_r2, url, key)
+        g = await db.originals.find_one({"id": original_id}, {"_id": 0})
+        build = {"key": key, "exe": exe, "size": size, "uploaded_at": datetime.now(timezone.utc).isoformat(), "scan": None, **source}
+        await _changed(g, {f"builds.{platform}": build})
+        done = {"state": "done", "at": datetime.now(timezone.utc).isoformat(), **source}
+        extra = {f"github.{platform}_tag": source["tag"]} if source.get("tag") else {}
+        await db.originals.update_one({"id": original_id}, {"$set": {f"imports.{platform}": done, **extra}})
+    except Exception as e:
+        why = str(e) if isinstance(e, ValueError) else f"The download failed ({type(e).__name__}). Check the link and try again."
+        logger.warning(f"original {original_id} import {platform}: {e}")
+        await db.originals.update_one({"id": original_id}, {"$set": {f"imports.{platform}": {
+            "state": "failed", "error": why[:300], "at": datetime.now(timezone.utc).isoformat(), **source}}})
+
+
+@api.post("/originals/{original_id}/builds/{platform}/link")
+async def originals_build_from_link(original_id: str, platform: str, data: OriginalLinkInput, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    if platform not in gzo.PLATFORMS:
+        raise HTTPException(404, "Unknown platform")
+    if g.get("status") == "removed":
+        raise HTTPException(409, "This game was removed by Productify.")
+    try:
+        url, exe = gzo.direct_link(data.url), gzo.clean_exe_path(data.exe)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if ((g.get("imports") or {}).get(platform) or {}).get("state") == "running":
+        raise HTTPException(409, "A download for this platform is already running.")
+    from urllib.parse import urlparse
+    spawn(originals_import(g["id"], platform, url, exe, {"source": "link", "from": urlparse(url).hostname}))
+    await db.originals.update_one({"id": g["id"]}, {"$set": {f"imports.{platform}": {"state": "running", "source": "link"}}})
+    return {"game": _original_owner_view(await db.originals.find_one({"id": g["id"]}, {"_id": 0}))}
+
+
+def _github_latest(repo: str) -> dict:
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Productify-Gamezone/1.0"}
+    token = os.environ.get("GITHUB_TOKEN", "").strip()  # optional: higher API limits
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    r = requests.get(f"https://api.github.com/repos/{repo}/releases/latest", headers=headers, timeout=20)
+    if r.status_code == 404:
+        raise ValueError(f"No published release found in {repo}. The repository must be public and have a release.")
+    if r.status_code == 403:
+        raise ValueError("GitHub is limiting requests right now. Try again in a few minutes.")
+    r.raise_for_status()
+    return r.json()
+
+
+async def originals_github_sync(g: dict, force: bool = False) -> dict:
+    """Fetch the latest public release and start an import for each platform whose .zip changed."""
+    gh = g.get("github") or {}
+    rel = await asyncio.to_thread(_github_latest, gh["repo"])
+    tag, out = rel.get("tag_name") or "", {"release": rel.get("tag_name"), "started": [], "skipped": []}
+    for p in gzo.PLATFORMS:
+        if not gh.get(f"{p}_exe"):
+            continue
+        asset = gzo.pick_asset(rel.get("assets"), gh.get(f"{p}_match", ""))
+        if not asset:
+            out["skipped"].append(f"{p}: no single .zip in release {tag} matches \"{gh.get(f'{p}_match', '')}\"")
+            continue
+        if not force and gh.get(f"{p}_tag") == tag:
+            out["skipped"].append(f"{p}: already on {tag}")
+            continue
+        spawn(originals_import(g["id"], p, asset["browser_download_url"], gh[f"{p}_exe"],
+                               {"source": "github", "repo": gh["repo"], "tag": tag, "asset": asset["name"]}))
+        out["started"].append(p)
+    return out
+
+
+@api.put("/originals/{original_id}/github")
+async def originals_github_config(original_id: str, data: OriginalGithubInput, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    repo = data.repo.strip().removeprefix("https://github.com/").strip("/")
+    if not gzo.REPO_RE.fullmatch(repo):
+        raise HTTPException(400, "Enter the repository as owner/name, e.g. kite-studio/neon-drift.")
+    cfg = {"repo": repo, "secret": (g.get("github") or {}).get("secret") or secrets.token_hex(20)}
+    try:
+        for p in gzo.PLATFORMS:
+            exe = getattr(data, f"{p}_exe").strip()
+            cfg[f"{p}_exe"] = gzo.clean_exe_path(exe) if exe else ""
+            cfg[f"{p}_match"] = getattr(data, f"{p}_match").strip()
+            cfg[f"{p}_tag"] = (g.get("github") or {}).get(f"{p}_tag") if (g.get("github") or {}).get("repo") == repo else None
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not (cfg["windows_exe"] or cfg["linux_exe"]):
+        raise HTTPException(400, "Give the start file for at least one platform.")
+    await db.originals.update_one({"id": g["id"]}, {"$set": {"github": cfg}})
+    return {"game": _original_owner_view(await db.originals.find_one({"id": g["id"]}, {"_id": 0}))}
+
+
+@api.post("/originals/{original_id}/github/fetch")
+async def originals_github_fetch(original_id: str, force: bool = False, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    if not (g.get("github") or {}).get("repo"):
+        raise HTTPException(400, "Connect a GitHub repository first.")
+    try:
+        res = await originals_github_sync(g, force)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Couldn't reach GitHub ({type(e).__name__}). Try again.")
+    return {**res, "game": _original_owner_view(await db.originals.find_one({"id": g["id"]}, {"_id": 0}))}
+
+
+@api.post("/originals/{original_id}/github/hook")
+async def originals_github_hook(original_id: str, request: Request):
+    """GitHub webhook (release events): a new release becomes an update waiting for review."""
+    body = await request.body()
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0})
+    gh = (g or {}).get("github") or {}
+    if not g or not gzo.github_signature_ok(gh.get("secret", ""), body, request.headers.get("X-Hub-Signature-256", "")):
+        raise HTTPException(401, "Bad signature")
+    event = request.headers.get("X-GitHub-Event", "")
+    if event == "ping":
+        return {"ok": True}
+    try:
+        action = json.loads(body or b"{}").get("action")
+    except Exception:
+        action = None
+    if event != "release" or action not in ("published", "released"):
+        return {"ok": True, "ignored": event}
+    try:
+        res = await originals_github_sync(g)
+    except Exception as e:
+        logger.warning(f"original {original_id} github hook: {e}")
+        return JSONResponse(status_code=202, content={"ok": False})
+    return {"ok": True, **res}
 
 
 @api.post("/originals/{original_id}/vote")
@@ -5160,11 +5376,17 @@ async def originals_monetize(original_id: str, data: OriginalMonetizeInput, user
 @api.get("/admin/originals")
 async def admin_originals(status: str = "pending_review", user=Depends(current_user)):
     require_admin(user)
-    games = await db.originals.find({} if status == "all" else {"status": status}, {"_id": 0}).sort("submitted_at", -1).to_list(200)
+    games = await db.originals.find({}, {"_id": 0}).sort("submitted_at", -1).to_list(1000)
+    if status == "pending_review":
+        games = [g for g in games if g.get("status") == "pending_review" or g.get("update_status") == "pending_review"]
+    elif status != "all":
+        games = [g for g in games if g.get("status") == status]
     out = []
-    for g in games:
+    for g in games[:200]:
         view = _original_owner_view(g)
-        view.update({"developer_id": g.get("developer_id"), "reports": int(g.get("reports") or 0)})
+        view.update({"developer_id": g.get("developer_id"), "reports": int(g.get("reports") or 0),
+                     "is_update": g.get("status") == "approved" and g.get("update_status") == "pending_review",
+                     "live_builds": {p: {k: b.get(k) for k in ("exe", "size", "scan")} for p, b in (g.get("builds") or {}).items() if b}})
         out.append(view)
     return {"games": out, "settings": await _originals_settings()}
 
@@ -5176,6 +5398,17 @@ async def admin_originals_review(original_id: str, data: OriginalReviewInput, us
     if not g:
         raise HTTPException(404, "Game not found")
     now_iso = datetime.now(timezone.utc).isoformat()
+    if g.get("status") == "approved" and g.get("pending") and data.action != "remove":
+        fields = {"review_notes": data.notes.strip(), "reviewed_by": user["id"], "reviewed_at": now_iso}
+        if data.action == "approve":  # the update goes live
+            merged = gzo.with_pending(g)
+            fields.update({k: merged.get(k) for k in g["pending"] if not k.startswith("builds__")})
+            fields["builds"] = merged["builds"]
+            fields.update({"pending": None, "update_status": None})
+        else:
+            fields["update_status"] = "rejected"
+        await db.originals.update_one({"id": original_id}, {"$set": fields})
+        return {"ok": True, "status": "approved", "update": data.action}
     status = {"approve": "approved", "reject": "rejected", "remove": "removed"}[data.action]
     fields = {"status": status, "review_notes": data.notes.strip(), "reviewed_by": user["id"], "reviewed_at": now_iso}
     if status == "approved":

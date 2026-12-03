@@ -2294,3 +2294,23 @@ header.topbar,.footer-grid{border:0!important}
 .gz-original-label{display:block;color:var(--lime);font:800 12px 'Archivo',sans-serif;text-transform:uppercase;letter-spacing:.04em}
 .gz-original-free{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-weight:700;color:var(--lime)}
 @media (max-width:640px){.gzo-form-row,.gzo-upload,.gzo-upload:not(:has(> :nth-child(3))){grid-template-columns:1fr}}
+.gzo-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 2px}
+.gzo-tabs button{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border:0;background:#2b2e34;color:var(--gzg-fg);font:700 13px 'Archivo',sans-serif;cursor:pointer}
+.gzo-tabs button.on{background:var(--lime);color:#0a0a0b}
+.gzo-filebox{display:grid;gap:10px;margin:6px 0 0;padding:16px;border:0;background:var(--gzg-tile);box-shadow:inset 4px 0 0 var(--lime)}
+.gzo-filebox legend{float:left;width:100%;padding:0;font:800 18px 'Archivo',sans-serif;text-transform:uppercase}
+.gzo-filebox input,.gzo-filebox select{background:#24262b}
+.gzo-field{display:grid;gap:6px;margin-top:8px;font-size:14px;color:var(--gzg-fg2)}
+.gzo-github .gzo-form-row{margin-top:4px}
+.gzo-import{margin:6px 0;padding:8px 12px;font-size:14px;background:#2b2e34}
+.gzo-import.run{color:#ffe7a3}
+.gzo-import.ok{color:var(--lime)}
+.gzo-import.bad{background:#3a1717;color:#ffb4a8}
+.gzo-import .spin{animation:spin 1s linear infinite;vertical-align:-2px}
+.gzo-hook{margin-top:12px}
+.gzo-hook summary{cursor:pointer;font-weight:700}
+.gzo-hook ol{line-height:1.7}
+.gzo-hook code{word-break:break-all;background:#24262b;padding:2px 6px}
+.gzo-update{padding:12px 14px;background:#2b2e34;box-shadow:inset 4px 0 0 var(--lime)}
+.gzo-update.u-pending_review{background:#3a2f12;color:#ffe7a3;box-shadow:none}
+.gzo-update.u-rejected{background:#3a1717;color:#ffb4a8;box-shadow:none}
