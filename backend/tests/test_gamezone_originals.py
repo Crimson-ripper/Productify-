@@ -177,7 +177,7 @@ class RulesTests(unittest.TestCase):
         win = gzo.prepare_script("https://r2.example/b.zip?X-Amz=1&y=2", "windows", "My Game/Run It.exe")
         self.assertIn("'https://r2.example/b.zip?X-Amz=1&y=2'", win)
         self.assertIn("'My Game/Run It.exe'", win)
-        self.assertIn("umu-run wineboot", win)
+        self.assertIn("umu-run ''", win)
         self.assertTrue(win.rstrip().endswith("echo GZ_ORIGINAL_READY"))
         self.assertNotIn("umu", gzo.prepare_script("https://x/b.zip", "linux", "game.x86_64").split("gamezone-original <<")[0])
 
@@ -339,6 +339,21 @@ class SessionTests(_Base):
         row = self.db.instances.rows[0]
         self.assertEqual((row["status"], row["end_reason"]), ("terminated", "the free play time ended"))
         self.assertEqual(self.db.users.rows[2]["compute_credits"], 0.0)  # the visitor paid nothing
+
+
+class ReaperTests(_Base):
+    def test_reaper_only_destroys_website_machines(self):
+        destroyed = []
+        orig = (server.vast_market.list_ours, server.vast_market.destroy)
+        server.vast_market.list_ours = lambda: [{"id": 1, "label": "pfy-gs-0123456789"}, {"id": 2, "label": "pfy-comfy-ads"},
+                                                {"id": 3, "label": "pfy-original-test"}, {"id": 4, "label": "pfy-inst-abcdef0123"}]
+        server.vast_market.destroy = destroyed.append
+        self.db.instances.rows.append({"id": "inst-abcdef0123", "status": "running"})
+        try:
+            asyncio.run(server.vast_reap_once())
+        finally:
+            server.vast_market.list_ours, server.vast_market.destroy = orig
+        self.assertEqual(destroyed, [1])  # never hand-rented machines, never a running session
 
 
 if __name__ == "__main__":

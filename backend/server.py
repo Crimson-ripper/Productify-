@@ -3833,20 +3833,32 @@ async def recover_partner_orders():
         await finish_instance(inst, 0, 0.0, now_iso, reason="setup interrupted, please order again")
 
 
+# Labels the website gives the machines it rents: pfy-<instance id>. Only these are ever reaped
+# (2026-12-03: machines rented by hand, e.g. pfy-comfy-ads and pfy-original-test, were destroyed).
+REAPABLE_LABEL = re.compile(r"pfy-((?:inst|gs)-[0-9a-f]{10})")
+
+
 async def vast_reaper_loop():
-    """Every 10 minutes destroy any Vast machine of ours that no running instance needs (no leaks)."""
+    """Every 10 minutes destroy any Vast machine the website rented that no running instance needs."""
     while True:
         await asyncio.sleep(600)
-        try:
-            ours = await asyncio.to_thread(vast_market.list_ours)
-            for v in ours:
-                iid = (v.get("label") or "")[len("pfy-"):]
-                inst = await db.instances.find_one({"id": iid}, {"_id": 0, "status": 1})
-                if not inst or inst.get("status") in ("terminated", "failed"):
-                    logger.warning(f"reaper: destroying leftover Vast instance {v.get('id')} ({iid})")
-                    await asyncio.to_thread(vast_market.destroy, v["id"])
-        except Exception as e:
-            logger.warning(f"vast reaper: {e}")
+        await vast_reap_once()
+
+
+async def vast_reap_once():
+    try:
+        ours = await asyncio.to_thread(vast_market.list_ours)
+        for v in ours:
+            m = REAPABLE_LABEL.fullmatch(v.get("label") or "")
+            if not m:
+                continue  # rented by hand (tests, tools): never ours to destroy
+            iid = m.group(1)
+            inst = await db.instances.find_one({"id": iid}, {"_id": 0, "status": 1})
+            if not inst or inst.get("status") in ("terminated", "failed"):
+                logger.warning(f"reaper: destroying leftover Vast instance {v.get('id')} ({iid})")
+                await asyncio.to_thread(vast_market.destroy, v["id"])
+    except Exception as e:
+        logger.warning(f"vast reaper: {e}")
 
 
 @api.get("/instances")

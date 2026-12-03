@@ -193,9 +193,14 @@ def prepare_script(download_url: str, platform: str, exe_path: str) -> str:
             f"  curl -fsSL --retry 3 {q(UMU_URL)} | tar -x -C /opt/umu --strip-components=1",
             "  ln -sf /opt/umu/umu-run /usr/local/bin/umu-run",
             "fi",
-            # Downloads UMU-Proton and creates the prefix now, before the player is billed.
-            "sudo -u player -H env GAMEID=umu-default WINEPREFIX=/home/player/.gz-prefix "
-            "timeout 900 /usr/local/bin/umu-run wineboot -u >/tmp/gz-proton-warmup.log 2>&1 || true",
+            # 2026-12-03 test: the zipapp unpacks as 0744, so the player couldn't run it.
+            "chmod 755 /opt/umu /opt/umu/umu-run",
+            # Downloads UMU-Proton and creates the prefix now, before the player is billed. umu-run "" only
+            # builds the prefix (it then exits 1: nothing to start); run from the player's home (2026-12-03 test:
+            # from /root it couldn't resolve its own paths).
+            "(cd /home/player && sudo -u player -H env GAMEID=umu-default WINEPREFIX=/home/player/.gz-prefix "
+            "timeout 900 /usr/local/bin/umu-run '' >/tmp/gz-proton-warmup.log 2>&1) || true",
+            'test -d /home/player/.gz-prefix/drive_c/windows/system32 || { echo "Proton setup failed:"; tail -5 /tmp/gz-proton-warmup.log; exit 1; }',
         ]
     lines.append("echo GZ_ORIGINAL_READY")
     return "\n".join(lines) + "\n"
