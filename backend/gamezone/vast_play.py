@@ -78,9 +78,13 @@ def value_score(row: dict) -> float:
 
 # ---------------------------------------------------------------- machines near the player
 
+# A stream sends ~20 Mbit/s to the player (~9 GB/hour up); setup and game downloads ~1 GB/hour averaged.
+STREAM_GB_PER_HOUR = (1.0, 9.0)
+
+
 def price_of(offer: dict) -> float:
-    """What the player pays per hour: our real cost with the 200 GB disk, x markup, rounded up."""
-    return vast_market.renter_price(vast_market.real_cost(offer, DISK_GB))
+    """What the player pays per hour: our real cost (200 GB disk + stream traffic), x markup, rounded up."""
+    return vast_market.renter_price(vast_market.real_cost(offer, DISK_GB, STREAM_GB_PER_HOUR))
 
 
 def _row(o: dict, origin) -> dict:
@@ -109,7 +113,8 @@ def _search(countries: list) -> list:
     offers = vast_market._request("POST", "/bundles/", q).get("offers", [])
     return [o for o in offers if (gpu_score(o.get("gpu_name")) or 0) >= GPU_FLOOR
             and not any(x in str(o.get("cpu_name")) for x in OLD_CPUS)
-            and not is_bad(o.get("machine_id"))]
+            and not is_bad(o.get("machine_id"))
+            and vast_market.bandwidth_cost(o) <= vast_market.MAX_BANDWIDTH_COST]
 
 
 def machines_near(country: str, origin=None, limit: int = 12) -> dict:

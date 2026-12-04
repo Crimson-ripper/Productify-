@@ -55,6 +55,17 @@ class CurateTests(unittest.TestCase):
         self.assertEqual(vm.curate([o])[0]["price"], 0.28)
         self.assertEqual(vm.renter_price(0.2), 0.41)  # exactly 0.41 stays 0.41
 
+    def test_bandwidth_is_part_of_the_cost(self):
+        # $0.012/GB each way, 1 GB down + 1 GB up per hour for a GPU rental: +$0.024/h before the markup
+        o = offer(2, price=0.123, dph_base=0.12, storage_cost=0.26666666, inet_down_cost=0.012, inet_up_cost=0.012)
+        self.assertAlmostEqual(vm.real_cost(o), 0.13481 + 0.024, places=4)
+        self.assertEqual(vm.real_cost(o, 40, (1.0, 9.0)) - vm.real_cost(o, 40, (0, 0)), 0.12)  # a Gamezone stream hour
+
+    def test_hosts_with_expensive_bandwidth_are_left_out(self):
+        cheap = offer(3, inet_down_cost=0.005, inet_up_cost=0.005)
+        pricey = offer(4, inet_down_cost=0.03, inet_up_cost=0.001)
+        self.assertEqual([r["offer_id"] for r in vm.valid_rows([cheap, pricey])], [3])
+
     def test_cache_goes_stale(self):
         c = vm.OfferCache()
         c.rows, c.at = [{"id": "vast-1"}], time.time() - vm.STALE_S - 1

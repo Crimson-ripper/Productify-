@@ -55,12 +55,25 @@ def renter_price(cost: float) -> float:
     return math.ceil(round(cost * markup() * 100, 6)) / 100
 
 
-def real_cost(offer: dict, disk_gb: int = RENTED_DISK_GB) -> float:
-    """$/hour for this offer with our disk. storage_cost is $/GB/month (720 hours)."""
+# Most Vast hosts charge for traffic ($/GB each way; 2026-12-05: of 1,000 offers only 13 were free).
+# Our cost per hour includes an estimate of it, so the x2.05 markup covers bandwidth too (user, 2026-12-05).
+RENTAL_GB_PER_HOUR = (1.0, 1.0)     # GPU rentals (Jupyter etc.): small allowance, (download, upload)
+MAX_BANDWIDTH_COST = 0.02           # $/GB: hosts above this are left out
+
+
+def bandwidth_cost(offer: dict) -> float:
+    """The host's higher traffic price, $/GB."""
+    return max(float(offer.get("inet_down_cost") or 0), float(offer.get("inet_up_cost") or 0))
+
+
+def real_cost(offer: dict, disk_gb: int = RENTED_DISK_GB, gb_per_hour=RENTAL_GB_PER_HOUR) -> float:
+    """$/hour for this offer with our disk and estimated traffic. storage_cost is $/GB/month (720 hours)."""
+    down_gb, up_gb = gb_per_hour
+    traffic = float(offer.get("inet_down_cost") or 0) * down_gb + float(offer.get("inet_up_cost") or 0) * up_gb
     base, storage = offer.get("dph_base"), offer.get("storage_cost")
     if base is None or storage is None:
-        return float(offer.get("dph_total") or 0)
-    return float(base) + float(storage) * disk_gb / 720
+        return float(offer.get("dph_total") or 0) + traffic
+    return float(base) + float(storage) * disk_gb / 720 + traffic
 
 
 class VastError(RuntimeError):
@@ -99,6 +112,7 @@ def valid_rows(offers: list) -> list:
         if (vram < MIN["gpu_ram_gb"] or (o.get("reliability2") or o.get("reliability") or 0) < MIN["reliability"]
                 or (o.get("inet_down") or 0) < MIN["inet_down"] or (o.get("inet_up") or 0) < MIN["inet_up"]
                 or (o.get("disk_space") or 0) < MIN["disk_space"] or (o.get("cuda_max_good") or 0) < MIN["cuda"]
+                or bandwidth_cost(o) > MAX_BANDWIDTH_COST
                 or o.get("verification") not in ("verified", None) and not o.get("verified")):
             continue
         n = int(o.get("num_gpus") or 1)
