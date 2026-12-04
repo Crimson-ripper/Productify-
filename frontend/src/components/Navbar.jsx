@@ -16,8 +16,8 @@ const NAV = IS_PLAY ? [
   { to: "/rentals", label: "GPU rentals", testid: "nav-rentals-link" },
   { to: "/earn-with-hardware", label: "Earn with hardware", testid: "nav-earn-link" },
 ];
-// On the play site this column links back to Productify; on the main site Gamezone goes to
-// play.productifynow.com once REACT_APP_PLAY_URL is set.
+// On the play site this column links back to Productify. On the main site Gamezone sits in the
+// Services dropdown (2026-12-04) and goes to play.productifynow.com once REACT_APP_PLAY_URL is set.
 const MARKET = IS_PLAY ? [
   { href: MAIN_URL, label: "Productify", testid: "nav-productify-link" },
 ] : [
@@ -25,7 +25,11 @@ const MARKET = IS_PLAY ? [
     { to: "/shop", label: "Shop", testid: "nav-shop-link" },
     { to: "/sell", label: "Sell", testid: "nav-sell-link" },
   ] : []),
-  PLAY_URL ? { href: PLAY_URL, label: "Gamezone", testid: "nav-gamezone-link" } : { to: "/gamezone", label: "Gamezone", testid: "nav-gamezone-link" },
+];
+// "Services" dropdown (main site only): Gamezone and Creator Studio.
+const SERVICES = IS_PLAY ? [] : [
+  { ...(PLAY_URL ? { href: PLAY_URL } : { to: "/gamezone" }), label: "Gamezone", note: "Play your own games on a cloud GPU", testid: "nav-gamezone-link" },
+  { to: "/creator-studio", label: "Creator Studio", note: "AI animated video · coming soon", testid: "nav-creator-studio-link" },
 ];
 
 export default function Navbar() {
@@ -36,6 +40,10 @@ export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [servicesOpen, setServicesOpen] = useState(false);
+  const servicesRef = useRef(null);
+  const hoverOpenedAt = useRef(0); // a click right after hover-open must not close the menu again
+  const servicesActive = SERVICES.some((sv) => sv.to && pathname.startsWith(sv.to));
   const [q, setQ] = useState("");
   const searchRef = useRef(null);
   const accountRef = useRef(null);
@@ -73,6 +81,25 @@ export default function Navbar() {
           {MARKET.map((n) => n.href
             ? <a key={n.href} href={n.href} data-testid={n.testid} className="nb-market">{n.label}</a>
             : <NavLink key={n.to} to={n.to} data-testid={n.testid} className="nb-market">{n.label}</NavLink>)}
+          {SERVICES.length > 0 && <div className="nb-services" ref={servicesRef}
+            onMouseEnter={() => { hoverOpenedAt.current = Date.now(); setServicesOpen(true); }} onMouseLeave={() => setServicesOpen(false)}
+            onBlur={(e) => { if (!servicesRef.current?.contains(e.relatedTarget)) setServicesOpen(false); }}>
+            <button type="button" className={servicesActive ? "nb-services-btn active" : "nb-services-btn"}
+              aria-haspopup="true" aria-expanded={servicesOpen} data-testid="nav-services-button"
+              onClick={() => setServicesOpen((s) => (s && Date.now() - hoverOpenedAt.current < 600 ? true : !s))}
+              onKeyDown={(e) => { if (e.key === "Escape") setServicesOpen(false); }}>
+              Services <ChevronDown size={15} className={servicesOpen ? "nb-chev is-open" : "nb-chev"} />
+            </button>
+            {servicesOpen && (
+              <div className="nb-services-menu" role="menu" data-testid="nav-services-menu">
+                {SERVICES.map((sv) => sv.href
+                  ? <a key={sv.label} href={sv.href} role="menuitem" data-testid={sv.testid}><b>{sv.label}</b><small>{sv.note}</small></a>
+                  : <Link key={sv.label} to={sv.to} role="menuitem" data-testid={sv.testid} onClick={() => setServicesOpen(false)}>
+                      <b>{sv.label}</b><small>{sv.note}</small>
+                    </Link>)}
+              </div>
+            )}
+          </div>}
         </nav>
 
         <div className="header-actions nb-actions">
@@ -144,10 +171,19 @@ export default function Navbar() {
           </form>}
           {NAV.map((n) => <Link key={n.to} to={n.to} onClick={close}>{n.label}</Link>)}
           <hr />
-          {MARKET.map((n) => n.href
-            ? <a key={n.href} href={n.href} onClick={close}>{n.label}</a>
-            : <Link key={n.to} to={n.to} onClick={close}>{n.label}</Link>)}
-          <hr />
+          {MARKET.length > 0 && <>
+            {MARKET.map((n) => n.href
+              ? <a key={n.href} href={n.href} onClick={close}>{n.label}</a>
+              : <Link key={n.to} to={n.to} onClick={close}>{n.label}</Link>)}
+            <hr />
+          </>}
+          {SERVICES.length > 0 && <>
+            <span className="nb-drawer-label">Services</span>
+            {SERVICES.map((sv) => sv.href
+              ? <a key={sv.label} href={sv.href} onClick={close}>{sv.label}</a>
+              : <Link key={sv.label} to={sv.to} onClick={close}>{sv.label}</Link>)}
+            <hr />
+          </>}
           {user ? (
             <>
               <Link to="/profile" onClick={close}>Profile</Link>

@@ -22,6 +22,7 @@ import Apply from "@/pages/Apply";
 import Pricing from "@/pages/Pricing";
 import Security from "@/pages/Security";
 import Faq from "@/pages/Faq";
+import CreatorStudio from "@/pages/CreatorStudio";
 import Shop from "@/pages/Shop";
 import Rentals from "@/pages/Rentals";
 import ProductDetail from "@/pages/ProductDetail";
@@ -138,6 +139,7 @@ export function AppRouter() {
           <Route path="/pricing" element={<Pricing />} />
           <Route path="/security" element={<Security />} />
           <Route path="/faq" element={<Faq />} />
+          <Route path="/creator-studio" element={<CreatorStudio />} />
           <Route path="/shop" element={market(<Shop />)} />
           <Route path="/rentals" element={<Rentals />} />
           <Route path="/gamezone" element={PLAY_URL ? <GoTo base={PLAY_URL} /> : <Gamezone />} />
