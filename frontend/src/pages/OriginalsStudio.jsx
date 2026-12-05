@@ -70,11 +70,92 @@ function DetailsForm({ game, onSaved, submitLabel }) {
 const PLATFORM_NAME = { windows: "Windows", linux: "Linux" };
 const EXE_HINT = { windows: "MyGame/MyGame.exe", linux: "MyGame/MyGame.x86_64" };
 
+// One part of a big upload; resolves with the part's ETag (R2 returns it, CORS exposes it).
+function putPart(url, blob, onBytes) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onBytes(e.loaded);
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve(xhr.getResponseHeader("ETag")) : reject(new Error(`part failed (${xhr.status})`)));
+    xhr.onerror = () => reject(new Error("connection lost"));
+    xhr.send(blob);
+  });
+}
+
+const resumeKey = (gameId, kind, file) => `gzo-upload:${gameId}:${kind}:${file.name}:${file.size}:${file.lastModified}`;
+const store = {
+  get: (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window: no resume */ } },
+  del: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
+
+// Builds over 512 MB (up to 50 GB) upload in parts, 4 at a time, each retried; an interrupted upload of the
+// same file resumes from the parts already sent.
+async function uploadInParts(gameId, kind, file, start, onPct) {
+  const rk = resumeKey(gameId, kind, file);
+  let up = store.get(rk);
+  let done = [];
+  if (up) {
+    try {
+      done = (await api.get(`/originals/${gameId}/upload/parts`, { params: { key: up.key, upload_id: up.upload_id } })).data.parts;
+    } catch { up = null; }
+  }
+  if (!up) {
+    up = { key: start.key, upload_id: start.upload_id, part_size: start.part_size, parts: start.parts };
+    store.set(rk, up);
+  }
+  const etags = Object.fromEntries(done.map((p) => [p.n, p.etag]));
+  const sent = Object.fromEntries(done.map((p) => [p.n, p.size]));
+  const report = () => onPct(Math.min(99, Math.round((100 * Object.values(sent).reduce((a, b) => a + b, 0)) / file.size)));
+  report();
+  const todo = Array.from({ length: up.parts }, (_, i) => i + 1).filter((n) => !etags[n]);
+  for (let i = 0; i < todo.length; i += 40) {
+    const batch = todo.slice(i, i + 40);
+    const urls = (await api.post(`/originals/${gameId}/upload/parts`, { key: up.key, upload_id: up.upload_id, numbers: batch })).data.urls;
+    let next = 0;
+    const worker = async () => {
+      while (next < batch.length) {
+        const n = batch[next++];
+        const blob = file.slice((n - 1) * up.part_size, Math.min(file.size, n * up.part_size));
+        for (let attempt = 1; ; attempt++) {
+          try {
+            etags[n] = await putPart(urls[n], blob, (b) => { sent[n] = b; report(); });
+            sent[n] = blob.size;
+            report();
+            break;
+          } catch (err) {
+            if (attempt >= 5) throw new Error(`Upload paused: ${err.message}. Choose the same file again to resume.`);
+            await new Promise((r) => setTimeout(r, 2000 * attempt));
+          }
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+  }
+  const parts = Object.entries(etags).map(([n, etag]) => ({ n: Number(n), etag }));
+  await api.post(`/originals/${gameId}/upload/complete`, { key: up.key, upload_id: up.upload_id, parts });
+  store.del(rk);
+  onPct(100);
+  return up.key;
+}
+
 async function uploadFile(gameId, kind, file, exe, onPct) {
   const contentType = kind === "windows" || kind === "linux" ? "application/zip" : file.type;
-  const up = await api.post(`/originals/${gameId}/upload`, { kind, filename: file.name, size: file.size, content_type: contentType });
-  await putFile(up.data.upload_url, file, up.data.content_type, onPct);
-  return (await api.post(`/originals/${gameId}/files`, { kind, key: up.data.key, exe })).data.game;
+  const rk = resumeKey(gameId, kind, file);
+  const saved = store.get(rk);
+  let key;
+  if (saved) {
+    key = await uploadInParts(gameId, kind, file, saved, onPct);
+  } else {
+    const up = await api.post(`/originals/${gameId}/upload`, { kind, filename: file.name, size: file.size, content_type: contentType });
+    if (up.data.multipart) {
+      key = await uploadInParts(gameId, kind, file, up.data, onPct);
+    } else {
+      await putFile(up.data.upload_url, file, up.data.content_type, onPct);
+      key = up.data.key;
+    }
+  }
+  return (await api.post(`/originals/${gameId}/files`, { kind, key, exe })).data.game;
 }
 
 const linkBuild = async (gameId, platform, url, exe) =>
@@ -259,6 +340,16 @@ function ScanResult({ scan }) {
 function GameEditor({ game, rules, onChange }) {
   const [deposit, setDeposit] = useState("");
   const [req, setReq] = useState(game.requirements || DEFAULT_REQ);
+  const [deps, setDeps] = useState(game.dependencies || {});
+  const saveDeps = async () => {
+    try {
+      const r = await api.put(`/originals/${game.id}/dependencies`, { windows: deps.windows || [], linux: deps.linux || [] });
+      onChange(r.data.game);
+      toast.success("Dependencies saved");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Couldn't save them"));
+    }
+  };
   const saveReq = async () => {
     try {
       const r = await api.put(`/originals/${game.id}/requirements`, req);
@@ -323,6 +414,22 @@ function GameEditor({ game, rules, onChange }) {
         </div>
       ))}
       <GithubPanel game={game} onChange={onChange} />
+
+      <h4>Dependencies</h4>
+      <p className="gzo-muted">Anything the game needs that isn't inside the zip. The machine installs what you tick before the player is billed. Files the game ships with (DLLs, data) just go in the zip.</p>
+      {["windows", "linux"].map((p) => (
+        <div key={p} className="gzo-deps">
+          <b>{PLATFORM_NAME[p]}</b>
+          {Object.entries((p === "windows" ? rules.win_deps : rules.linux_deps) || {}).map(([id, label]) => (
+            <label key={id} className="gzo-check">
+              <input type="checkbox" checked={(deps[p] || []).includes(id)}
+                     onChange={(e) => setDeps({ ...deps, [p]: e.target.checked ? [...(deps[p] || []), id] : (deps[p] || []).filter((d) => d !== id) })} />
+              {label}
+            </label>
+          ))}
+        </div>
+      ))}
+      <button type="button" className="secondary-button" onClick={saveDeps}>Save dependencies</button>
 
       <h4>Minimum system</h4>
       <p className="gzo-muted">What the game needs to run well. We test it on a machine like this before approving it, and players only see machines that meet what we approve.</p>
@@ -481,7 +588,7 @@ function NewGame({ onCreated, onCancel, rules }) {
               <input value={match} onChange={(e) => setMatch(e.target.value)} placeholder={`.zip name contains, e.g. ${platform}`} aria-label="Release file name contains" />
             </div>
           )}
-          <p className="gzo-muted">A .zip of the whole game folder, up to 4 GB. You can add the other platform and change files later.</p>
+          <p className="gzo-muted">A .zip of the whole game folder, up to 50 GB (big files upload in parts and resume if your connection drops). You can add the other platform and change files later.</p>
         </fieldset>
 
         <fieldset className="gzo-filebox">

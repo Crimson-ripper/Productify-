@@ -2318,6 +2318,9 @@ header.topbar,.footer-grid{border:0!important}
 .gzo-req label{display:grid;gap:6px;font-size:14px;color:var(--gzg-fg2)}
 .gzo-review-req{display:grid;gap:6px;margin-top:10px;padding:12px;background:#24262b}
 @media (max-width:640px){.gzo-req{grid-template-columns:1fr 1fr}.gzo-req label:first-child{grid-column:1/-1}}
+.gzo-deps{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin:8px 0;padding:12px 14px;background:var(--gzg-tile)}
+.gzo-deps b{width:100%}
+.gzo-deps .gzo-check{font-size:14px}
 /* Services dropdown (Gamezone, Creator Studio) */
 .nb-services{position:relative;display:flex;align-items:center}
 .nb-services-btn{display:inline-flex;align-items:center;gap:4px;padding:10px 12px;background:transparent;border:0;color:#b9bbb5;font:600 15px var(--font-body);cursor:pointer;transition:color .2s}

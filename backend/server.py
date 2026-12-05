@@ -4510,7 +4510,8 @@ async def gamezone_play_worker(session_id: str):
                 try:
                     if not url:
                         raise RuntimeError("the game's build is missing")
-                    await asyncio.to_thread(gz_play.prepare_original, host, ssh_port, url, inst["original_platform"], build["exe"])
+                    deps = (g.get("dependencies") or {}).get(inst["original_platform"]) or []
+                    await asyncio.to_thread(gz_play.prepare_original, host, ssh_port, url, inst["original_platform"], build["exe"], deps)
                 except Exception as e:
                     raise OriginalSetupError(str(e)) from e
             cur = await db.instances.find_one({"id": session_id}, {"_id": 0, "hourly_price": 1})
@@ -4757,6 +4758,23 @@ class OriginalReviewInput(BaseModel):
     machine_req: Optional[dict] = None
 
 
+class OriginalDepsInput(BaseModel):
+    windows: List[str] = Field(default_factory=list, max_length=20)
+    linux: List[str] = Field(default_factory=list, max_length=20)
+
+
+class OriginalPartsInput(BaseModel):
+    key: str = Field(max_length=200)
+    upload_id: str = Field(max_length=300)
+    numbers: List[int] = Field(default_factory=list, max_length=100)
+
+
+class OriginalCompleteInput(BaseModel):
+    key: str = Field(max_length=200)
+    upload_id: str = Field(max_length=300)
+    parts: List[dict] = Field(default_factory=list, max_length=10000)
+
+
 class OriginalRequirementsInput(BaseModel):
     gpu_tier: str = Field("rtx3060", max_length=20)
     vram_gb: int = 0
@@ -4804,6 +4822,7 @@ def _original_owner_view(g: dict) -> dict:
     out.update({k: g.get(k) for k in ("review_notes", "created_at", "updated_at", "submitted_at", "update_status", "imports")})
     out["has_update"] = bool(live.get("pending"))
     out["requirements"] = g.get("requirements")
+    out["dependencies"] = g.get("dependencies") or {}
     gh = dict(g.get("github") or {})
     out["github"] = gh or None
     out["promo_balance"] = gzo.money(g.get("promo_balance"))
@@ -4873,6 +4892,7 @@ async def originals_mine(user=Depends(current_user)):
     return {"games": [_original_owner_view(g) for g in games], "settings": settings,
             "rules": {"promo_minutes": list(gzo.PROMO_MINUTES), "monetize_hours": gzo.MONETIZE_HOURS,
                       "gpu_tiers": [{"id": k, "label": label} for k, _, label in gzo.GPU_TIERS], "max_disk_gb": gzo.MAX_DISK_GB,
+                      "win_deps": gzo.WIN_DEPS, "linux_deps": gzo.LINUX_DEPS,
                       "play_share_pct": settings["play_share_pct"],
                       "sale_dev_share_pct": round(gzo.SALE_DEV_SHARE * 100), "max_build_gb": gzo.MAX_BUILD_BYTES // 1024 ** 3,
                       "max_screenshots": gzo.MAX_SCREENSHOTS}}
@@ -4968,6 +4988,17 @@ async def originals_update(original_id: str, data: OriginalInput, user=Depends(c
                               "tags": [t.strip()[:24] for t in data.tags if t.strip()][:8]})
 
 
+@api.put("/originals/{original_id}/dependencies")
+async def originals_dependencies(original_id: str, data: OriginalDepsInput, user=Depends(current_user)):
+    """Runtimes the game needs; the machine installs them during setup, before billing starts."""
+    g = await _my_original(original_id, user)
+    try:
+        deps = {"windows": gzo.clean_deps("windows", data.windows), "linux": gzo.clean_deps("linux", data.linux)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return await _changed(g, {"dependencies": deps})
+
+
 @api.put("/originals/{original_id}/requirements")
 async def originals_requirements(original_id: str, data: OriginalRequirementsInput, user=Depends(current_user)):
     g = await _my_original(original_id, user)
@@ -4990,6 +5021,15 @@ async def originals_upload_url(original_id: str, data: OriginalUploadInput, user
         if data.size > gzo.MAX_BUILD_BYTES:
             raise HTTPException(413, f"Builds can be up to {gzo.MAX_BUILD_BYTES // 1024 ** 3} GB.")
         key, ctype = f"originals/{g['id']}/builds/{data.kind}-{uuid.uuid4().hex[:16]}.zip", "application/zip"
+        if data.size > gzo.MULTIPART_MIN:  # big build: the browser uploads it in parts and can resume
+            try:
+                res = await asyncio.to_thread(lambda: init_r2_storage().create_multipart_upload(
+                    Bucket=ORIGINALS_BUCKET, Key=key, ContentType=ctype))
+            except Exception as e:
+                logger.warning(f"original {g['id']} multipart start failed: {e}")
+                raise HTTPException(503, "Uploads aren't available right now. Try again later.")
+            return {"multipart": True, "key": key, "upload_id": res["UploadId"], "part_size": gzo.PART_SIZE,
+                    "parts": -(-data.size // gzo.PART_SIZE), "content_type": ctype}
     else:
         ext = gzo.IMAGE_TYPES.get(data.content_type)
         if not ext:
@@ -5003,6 +5043,72 @@ async def originals_upload_url(original_id: str, data: OriginalUploadInput, user
     if not url:
         raise HTTPException(503, "Uploads aren't available right now. Try again later.")
     return {"upload_url": url, "key": key, "content_type": ctype}
+
+
+def _own_build_key(g: dict, key: str) -> None:
+    if not key.startswith(f"originals/{g['id']}/builds/") or ".." in key:
+        raise HTTPException(400, "That file doesn't belong to this game.")
+
+
+@api.post("/originals/{original_id}/upload/parts")
+async def originals_upload_parts(original_id: str, data: OriginalPartsInput, user=Depends(current_user)):
+    """Upload links for some parts of a big build (up to 100 at a time)."""
+    g = await _my_original(original_id, user)
+    _own_build_key(g, data.key)
+    r2 = init_r2_storage()
+    urls = {}
+    for n in data.numbers:
+        if not 1 <= n <= 10000:
+            raise HTTPException(400, "Part numbers run from 1 to 10000.")
+        urls[str(n)] = r2.generate_presigned_url("upload_part", ExpiresIn=6 * 3600, Params={
+            "Bucket": ORIGINALS_BUCKET, "Key": data.key, "UploadId": data.upload_id, "PartNumber": n})
+    return {"urls": urls}
+
+
+@api.get("/originals/{original_id}/upload/parts")
+async def originals_upload_parts_done(original_id: str, key: str, upload_id: str, user=Depends(current_user)):
+    """Parts already uploaded (to resume an interrupted upload)."""
+    g = await _my_original(original_id, user)
+    _own_build_key(g, key)
+
+    def done():
+        r2, out, marker = init_r2_storage(), [], 0
+        while True:
+            res = r2.list_parts(Bucket=ORIGINALS_BUCKET, Key=key, UploadId=upload_id, PartNumberMarker=marker, MaxParts=1000)
+            out += [{"n": p["PartNumber"], "etag": p["ETag"], "size": p["Size"]} for p in res.get("Parts", [])]
+            if not res.get("IsTruncated"):
+                return out
+            marker = res["NextPartNumberMarker"]
+    try:
+        return {"parts": await asyncio.to_thread(done)}
+    except Exception:
+        raise HTTPException(404, "That upload has expired. Start it again.")
+
+
+@api.post("/originals/{original_id}/upload/complete")
+async def originals_upload_complete(original_id: str, data: OriginalCompleteInput, user=Depends(current_user)):
+    """Join the parts into one file; then record it with /files like a normal upload."""
+    g = await _my_original(original_id, user)
+    _own_build_key(g, data.key)
+    parts = sorted(({"PartNumber": int(p["n"]), "ETag": str(p["etag"])} for p in data.parts), key=lambda p: p["PartNumber"])
+    try:
+        await asyncio.to_thread(lambda: init_r2_storage().complete_multipart_upload(
+            Bucket=ORIGINALS_BUCKET, Key=data.key, UploadId=data.upload_id, MultipartUpload={"Parts": parts}))
+    except Exception as e:
+        logger.warning(f"original {g['id']} multipart complete failed: {e}")
+        raise HTTPException(409, "Some parts are missing. Resume the upload to send them.")
+    return {"ok": True, "key": data.key}
+
+
+@api.post("/originals/{original_id}/upload/abort")
+async def originals_upload_abort(original_id: str, data: OriginalPartsInput, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    _own_build_key(g, data.key)
+    try:
+        await asyncio.to_thread(lambda: init_r2_storage().abort_multipart_upload(Bucket=ORIGINALS_BUCKET, Key=data.key, UploadId=data.upload_id))
+    except Exception:
+        pass
+    return {"ok": True}
 
 
 def _r2_size(key: str) -> int:
@@ -5639,11 +5745,11 @@ async def admin_create_test_session(data: GzTestMachineInput, user=Depends(curre
                     "status": "starting", "setup_detail": f"Downloading {original['title']} onto the machine"})
     await db.instances.insert_one(doc)
     if original:
-        spawn(test_session_prepare_original(doc["id"], latest["builds"][platform]))
+        spawn(test_session_prepare_original(doc["id"], latest["builds"][platform], (latest.get("dependencies") or {}).get(platform) or []))
     return _test_session_view(doc)
 
 
-async def test_session_prepare_original(session_id: str, build: dict):
+async def test_session_prepare_original(session_id: str, build: dict, deps=()):
     """Unpack an Original on a test machine; the code works (PG Connect opens the game) once this is done."""
     inst = await db.instances.find_one({"id": session_id}, {"_id": 0})
     url = generate_r2_presigned_download(build["key"], expires_in=7200, bucket=ORIGINALS_BUCKET)
@@ -5651,7 +5757,7 @@ async def test_session_prepare_original(session_id: str, build: dict):
         if not url:
             raise RuntimeError("the build file isn't in storage")
         await asyncio.to_thread(gz_play.prepare_original, inst["vm_host"], int(inst["vm_ssh_port"]), url,
-                                inst["original_platform"], build["exe"])
+                                inst["original_platform"], build["exe"], deps)
         now_iso = datetime.now(timezone.utc).isoformat()
         await db.instances.update_one({"id": session_id, "status": "starting"}, {"$set": {"status": "running", "setup_detail": None},
                                       "$push": {"logs": f"[{now_iso[:19]}] {inst['original_title']} is ready. PG Connect opens it directly."}})

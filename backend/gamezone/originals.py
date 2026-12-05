@@ -22,8 +22,38 @@ import shlex
 import zipfile
 
 PLATFORMS = ("windows", "linux")
-MAX_BUILD_BYTES = 4 * 1024 ** 3          # one presigned PUT; R2 allows up to 5 GB
-MAX_UNPACKED_BYTES = 40 * 1024 ** 3      # the VM disk is 200 GB; also stops zip bombs
+MAX_BUILD_BYTES = 50 * 1024 ** 3         # 2026-12-05: big builds upload in parts (multipart)
+MULTIPART_MIN = 512 * 1024 ** 2          # builds above this upload in parts; smaller ones in one PUT
+PART_SIZE = 128 * 1024 ** 2              # 50 GB = 400 parts (R2 allows 10,000)
+MAX_UNPACKED_BYTES = 100 * 1024 ** 3     # the VM disk is 200 GB (zip + unpacked + system); stops zip bombs
+
+# Dependencies a developer can tick (2026-12-05). Windows: winetricks verbs installed into the Proton prefix
+# (through umu-run) before billing starts. Linux: Ubuntu packages from this list only.
+WIN_DEPS = {
+    "vcrun2022": "Visual C++ 2015-2022 runtime",
+    "d3dx9": "DirectX 9 (June 2010) runtime",
+    "d3dcompiler_47": "DirectX shader compiler 47",
+    "dotnet48": ".NET Framework 4.8",
+    "dotnetdesktop6": ".NET 6 Desktop Runtime",
+    "dotnetdesktop8": ".NET 8 Desktop Runtime",
+    "xna40": "XNA Framework 4.0",
+    "physx": "PhysX (older games)",
+}
+LINUX_DEPS = {
+    "libsdl2-2.0-0": "SDL 2", "libsdl2-mixer-2.0-0": "SDL 2 mixer", "libsdl2-image-2.0-0": "SDL 2 image",
+    "libsdl2-ttf-2.0-0": "SDL 2 TTF", "libopenal1": "OpenAL", "libvulkan1": "Vulkan loader", "libgtk-3-0": "GTK 3",
+    "libglu1-mesa": "GLU", "libxss1": "XScreenSaver", "libpulse0": "PulseAudio client", "mono-runtime": "Mono",
+    "default-jre-headless": "Java runtime", "libgdiplus": "GDI+ for Mono",
+}
+
+
+def clean_deps(platform: str, deps) -> list:
+    allowed = WIN_DEPS if platform == "windows" else LINUX_DEPS
+    out = sorted({d for d in (deps or []) if isinstance(d, str)})
+    bad = [d for d in out if d not in allowed]
+    if bad:
+        raise ValueError(f"Not on the list for {platform}: {', '.join(bad)}")
+    return out
 MAX_IMAGE_BYTES = 8 * 1024 ** 2
 MAX_SCREENSHOTS = 6
 IMAGE_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
@@ -153,17 +183,18 @@ UMU_VERSION = "1.4.4"
 UMU_URL = f"https://github.com/Open-Wine-Components/umu-launcher/releases/download/{UMU_VERSION}/umu-launcher-{UMU_VERSION}-zipapp.tar"
 
 
-def prepare_script(download_url: str, platform: str, exe_path: str) -> str:
+def prepare_script(download_url: str, platform: str, exe_path: str, deps=()) -> str:
     """Root shell script run over SSH on a ready VM: download and unpack the build for the player,
-    note how to start it, and for Windows builds install umu-launcher and warm up Proton (so the
-    first start isn't a long black screen). Prints GZ_ORIGINAL_READY at the end."""
+    note how to start it, install the ticked dependencies, and for Windows builds install umu-launcher and
+    warm up Proton (so the first start isn't a long black screen). Prints GZ_ORIGINAL_READY at the end."""
     exe = clean_exe_path(exe_path)
+    deps = clean_deps(platform, deps)
     q = shlex.quote
     lines = [
         "set -e",
         f"D={GAME_DIR}",
         'rm -rf "$D" && mkdir -p "$D"',
-        f"curl -fsSL --retry 3 -o /tmp/gz-build.zip {q(download_url)}",
+        f"curl -fsSL --retry 5 --retry-all-errors -o /tmp/gz-build.zip {q(download_url)}",
         # Python's zipfile (always present) instead of unzip; skips entries that would escape the folder.
         "python3 - \"$D\" <<'PY'\n"
         "import os, sys, zipfile\n"
@@ -184,7 +215,8 @@ def prepare_script(download_url: str, platform: str, exe_path: str) -> str:
         f'chmod +x "$D"/{q(exe)} || true',
         'chown -R player:player "$D"',
         f"cat > /usr/local/bin/gamezone-original <<'GZEOF'\n{LAUNCH_SCRIPT}GZEOF",
-        "chmod 755 /usr/local/bin/gamezone-original",        # Sunshine's "Original" app: Vast kiosks have it; E2E images (2026-12-05) may not. Add it and restart the
+        "chmod 755 /usr/local/bin/gamezone-original",
+        # Sunshine's "Original" app: Vast kiosks have it; E2E images (2026-12-05) may not. Add it and restart the
         # kiosk once (before anyone connects) so Sunshine reads the new app list.
         "ADDED=$(python3 - <<'PY'\n"
         "import json\n"
@@ -216,6 +248,16 @@ def prepare_script(download_url: str, platform: str, exe_path: str) -> str:
             "timeout 900 /usr/local/bin/umu-run '' >/tmp/gz-proton-warmup.log 2>&1) || true",
             'test -d /home/player/.gz-prefix/drive_c/windows/system32 || { echo "Proton setup failed:"; tail -5 /tmp/gz-proton-warmup.log; exit 1; }',
         ]
+        if deps:  # runtimes the developer ticked, into the same prefix the game uses
+            lines.append("(cd /home/player && sudo -u player -H env GAMEID=umu-default WINEPREFIX=/home/player/.gz-prefix "
+                         f"timeout 1800 /usr/local/bin/umu-run winetricks -q {' '.join(deps)} >/tmp/gz-deps.log 2>&1) || "
+                         '{ echo "Installing the game\'s dependencies failed:"; tail -5 /tmp/gz-deps.log; exit 1; }')
+    elif deps:
+        lines.append("DEBIAN_FRONTEND=noninteractive timeout 900 apt-get -o DPkg::Lock::Timeout=300 install -y -qq "
+                     f"{' '.join(deps)} >/tmp/gz-deps.log 2>&1 || "
+                     '{ apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '
+                     f"{' '.join(deps)} >/tmp/gz-deps.log 2>&1; }} || "
+                     '{ echo "Installing the game\'s dependencies failed:"; tail -5 /tmp/gz-deps.log; exit 1; }')
     lines.append("echo GZ_ORIGINAL_READY")
     return "\n".join(lines) + "\n"
 

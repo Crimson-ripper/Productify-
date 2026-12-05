@@ -266,10 +266,10 @@ def check_ready(host: str, ssh_port: int) -> dict:
     return {"ready": False, "host_key": "", "detail": detail[:160]}
 
 
-def prepare_original(host: str, ssh_port: int, download_url: str, platform: str, exe_path: str) -> None:
+def prepare_original(host: str, ssh_port: int, download_url: str, platform: str, exe_path: str, deps=()) -> None:
     """Unpack a Gamezone Original on the ready VM (before billing starts). Raises if it fails."""
     from . import originals
-    rc, out = run(host, ssh_port, originals.prepare_script(download_url, platform, exe_path), 1500)
+    rc, out = run(host, ssh_port, originals.prepare_script(download_url, platform, exe_path, deps), 3600)
     if rc != 0 or "GZ_ORIGINAL_READY" not in out:
         raise RuntimeError(f"couldn't set up the game ({out[-160:]})")
 

@@ -470,7 +470,7 @@ class TestCodeTests(_Base):
         server.gz_play.check_ready = lambda host, port: {"ready": True, "host_key": "A" * 43 + "=", "detail": ""}
         server.gz_play.prepare_original = lambda *a: self.prepared.append(a)
         server.generate_r2_presigned_download = lambda key, expires_in=0, bucket="": f"https://r2.example/{key}"
-        self.db.originals.rows.append(_game(status="pending_review"))
+        self.db.originals.rows.append(_game(status="pending_review", dependencies={"windows": ["vcrun2022"], "linux": []}))
 
     def tearDown(self):
         server.spawn, server.gz_play.check_ready, server.gz_play.prepare_original, server.generate_r2_presigned_download = self._o
@@ -480,8 +480,8 @@ class TestCodeTests(_Base):
         r = self.c.post("/api/admin/gamezone/test-sessions", json={"host": "164.52.192.64", "gpu": "NVIDIA L4", "original_id": "og-1"}).json()
         self.assertEqual((r["status"], r["original_title"]), ("starting", "Star Garden"))
         asyncio.run(self.jobs.pop(0))
-        host, port, url, platform, exe = self.prepared[0]
-        self.assertEqual((host, platform, exe), ("164.52.192.64", "windows", "Star/Star.exe"))
+        host, port, url, platform, exe, deps = self.prepared[0]
+        self.assertEqual((host, platform, exe, deps), ("164.52.192.64", "windows", "Star/Star.exe", ["vcrun2022"]))
         inst = self.db.instances.rows[0]
         self.assertEqual(inst["status"], "running")
         self.assertEqual(self.c.get("/api/admin/gamezone/test-sessions").json()[0]["original_title"], "Star Garden")
@@ -504,6 +504,65 @@ class TestCodeTests(_Base):
         sc = gzo.prepare_script("https://x/b.zip", "linux", "G/run.sh")
         self.assertIn("'name': 'Original'", sc)
         self.assertIn("systemctl restart gamezone-kiosk", sc)
+
+
+class DependencyTests(_Base):
+    def test_deps_are_checked_and_installed(self):
+        self.db.originals.rows.append(_game(status="draft"))
+        self.as_user("dev")
+        self.assertEqual(self.c.put("/api/originals/og-1/dependencies", json={"windows": ["rm -rf /"]}).status_code, 400)
+        g = self.c.put("/api/originals/og-1/dependencies", json={"windows": ["vcrun2022", "dotnet48"], "linux": ["libsdl2-2.0-0"]}).json()["game"]
+        self.assertEqual(g["dependencies"], {"windows": ["dotnet48", "vcrun2022"], "linux": ["libsdl2-2.0-0"]})
+        win = gzo.prepare_script("https://x/b.zip", "windows", "G/g.exe", ["vcrun2022", "dotnet48"])
+        self.assertIn("umu-run winetricks -q dotnet48 vcrun2022", win)
+        lin = gzo.prepare_script("https://x/b.zip", "linux", "G/run.sh", ["libsdl2-2.0-0"])
+        self.assertIn("apt-get -o DPkg::Lock::Timeout=300 install -y -qq libsdl2-2.0-0", lin)
+        with self.assertRaises(ValueError):
+            gzo.prepare_script("https://x/b.zip", "linux", "G/run.sh", ["vcrun2022"])
+
+
+class MultipartTests(_Base):
+    """Builds over 512 MB upload in parts (up to 50 GB) and can resume."""
+
+    def setUp(self):
+        super().setUp()
+        calls = self.calls = []
+
+        class R2:
+            def create_multipart_upload(self, **kw):
+                calls.append(("create", kw["Key"])); return {"UploadId": "up-1"}
+
+            def generate_presigned_url(self, op, ExpiresIn, Params):
+                return f"https://r2.example/{op}/{Params['PartNumber']}"
+
+            def list_parts(self, **kw):
+                return {"Parts": [{"PartNumber": 1, "ETag": '"e1"', "Size": 1}], "IsTruncated": False}
+
+            def complete_multipart_upload(self, **kw):
+                calls.append(("complete", [p["PartNumber"] for p in kw["MultipartUpload"]["Parts"]]))
+
+        self._r2 = server.init_r2_storage
+        server.init_r2_storage = lambda: R2()
+        self.db.originals.rows.append(_game(status="draft", builds={}))
+        self.as_user("dev")
+
+    def tearDown(self):
+        server.init_r2_storage = self._r2
+        super().tearDown()
+
+    def test_big_build_in_parts(self):
+        too_big = self.c.post("/api/originals/og-1/upload", json={"kind": "windows", "filename": "g.zip", "size": 51 * 1024 ** 3})
+        self.assertEqual(too_big.status_code, 413)
+        r = self.c.post("/api/originals/og-1/upload", json={"kind": "windows", "filename": "g.zip", "size": 20 * 1024 ** 3}).json()
+        self.assertTrue(r["multipart"])
+        self.assertEqual((r["upload_id"], r["parts"]), ("up-1", 160))
+        urls = self.c.post("/api/originals/og-1/upload/parts", json={"key": r["key"], "upload_id": "up-1", "numbers": [1, 2]}).json()["urls"]
+        self.assertEqual(sorted(urls), ["1", "2"])
+        self.assertEqual(self.c.get("/api/originals/og-1/upload/parts", params={"key": r["key"], "upload_id": "up-1"}).json()["parts"][0]["n"], 1)
+        self.c.post("/api/originals/og-1/upload/complete", json={"key": r["key"], "upload_id": "up-1", "parts": [{"n": 2, "etag": "b"}, {"n": 1, "etag": "a"}]})
+        self.assertEqual(self.calls[-1], ("complete", [1, 2]))
+        bad = self.c.post("/api/originals/og-1/upload/parts", json={"key": "originals/og-9/builds/x.zip", "upload_id": "u", "numbers": [1]})
+        self.assertEqual(bad.status_code, 400)
 
 
 class RequirementTests(unittest.TestCase):
