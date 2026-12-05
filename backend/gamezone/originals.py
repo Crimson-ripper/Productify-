@@ -184,7 +184,21 @@ def prepare_script(download_url: str, platform: str, exe_path: str) -> str:
         f'chmod +x "$D"/{q(exe)} || true',
         'chown -R player:player "$D"',
         f"cat > /usr/local/bin/gamezone-original <<'GZEOF'\n{LAUNCH_SCRIPT}GZEOF",
-        "chmod 755 /usr/local/bin/gamezone-original",
+        "chmod 755 /usr/local/bin/gamezone-original",        # Sunshine's "Original" app: Vast kiosks have it; E2E images (2026-12-05) may not. Add it and restart the
+        # kiosk once (before anyone connects) so Sunshine reads the new app list.
+        "ADDED=$(python3 - <<'PY'\n"
+        "import json\n"
+        "p = '/home/player/.config/sunshine/apps.json'\n"
+        "d = json.load(open(p))\n"
+        "if not any(a.get('name') == 'Original' for a in d['apps']):\n"
+        f"    d['apps'].append({{'name': '{APP_NAME}', 'working-dir': '/home/player', 'cmd': '/usr/local/bin/gamezone-original'}})\n"
+        "    json.dump(d, open(p, 'w'))\n"
+        "    print('APP_ADDED')\n"
+        "PY\n"
+        ")",
+        'if [ "$ADDED" = APP_ADDED ]; then chown player:player /home/player/.config/sunshine/apps.json; '
+        "(systemctl restart gamezone-kiosk 2>/dev/null || pkill -x sunshine); "
+        "for i in $(seq 1 45); do pgrep -x sunshine >/dev/null && break; sleep 2; done; sleep 5; fi",
     ]
     if platform == "windows":
         lines += [

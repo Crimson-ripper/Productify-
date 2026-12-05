@@ -450,6 +450,54 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(len(out["sha256"]), 64)
 
 
+class TestCodeTests(_Base):
+    """Admin test codes for an Original: the machine unpacks the game, then PG Connect opens it directly."""
+
+    def setUp(self):
+        super().setUp()
+        self.as_user("admin", role="admin")
+        self.jobs, self.prepared = [], []
+        self._o = (server.spawn, server.gz_play.check_ready, server.gz_play.prepare_original, server.generate_r2_presigned_download)
+        server.spawn = self.jobs.append
+        server.gz_play.check_ready = lambda host, port: {"ready": True, "host_key": "A" * 43 + "=", "detail": ""}
+        server.gz_play.prepare_original = lambda *a: self.prepared.append(a)
+        server.generate_r2_presigned_download = lambda key, expires_in=0, bucket="": f"https://r2.example/{key}"
+        self.db.originals.rows.append(_game(status="pending_review"))
+
+    def tearDown(self):
+        server.spawn, server.gz_play.check_ready, server.gz_play.prepare_original, server.generate_r2_presigned_download = self._o
+        super().tearDown()
+
+    def test_original_code_sets_up_then_opens_the_game(self):
+        r = self.c.post("/api/admin/gamezone/test-sessions", json={"host": "164.52.192.64", "gpu": "NVIDIA L4", "original_id": "og-1"}).json()
+        self.assertEqual((r["status"], r["original_title"]), ("starting", "Star Garden"))
+        asyncio.run(self.jobs.pop(0))
+        host, port, url, platform, exe = self.prepared[0]
+        self.assertEqual((host, platform, exe), ("164.52.192.64", "windows", "Star/Star.exe"))
+        inst = self.db.instances.rows[0]
+        self.assertEqual(inst["status"], "running")
+        self.assertEqual(self.c.get("/api/admin/gamezone/test-sessions").json()[0]["original_title"], "Star Garden")
+
+    def test_setup_failure_ends_the_code(self):
+        def boom(*a):
+            raise RuntimeError("couldn't set up the game (disk full)")
+        server.gz_play.prepare_original = boom
+        self.c.post("/api/admin/gamezone/test-sessions", json={"host": "164.52.192.64", "original_id": "og-1"})
+        asyncio.run(self.jobs.pop(0))
+        inst = self.db.instances.rows[0]
+        self.assertEqual((inst["status"], inst["end_reason"]), ("terminated", "the game couldn't be set up"))
+
+    def test_unknown_or_empty_original_refused(self):
+        self.assertEqual(self.c.post("/api/admin/gamezone/test-sessions", json={"host": "164.52.192.64", "original_id": "og-x"}).status_code, 404)
+        self.db.originals.rows[0]["builds"] = {}
+        self.assertEqual(self.c.post("/api/admin/gamezone/test-sessions", json={"host": "164.52.192.64", "original_id": "og-1"}).status_code, 409)
+
+    def test_prepare_script_adds_sunshine_app_when_missing(self):
+        sc = gzo.prepare_script("https://x/b.zip", "linux", "G/run.sh")
+        self.assertIn("'name': 'Original'", sc)
+        self.assertIn("systemctl restart gamezone-kiosk", sc)
+
+
 class ReaperTests(_Base):
     def test_reaper_only_destroys_website_machines(self):
         destroyed = []

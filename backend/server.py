@@ -4032,7 +4032,7 @@ async def finish_instance(inst: dict, total_sec: int, accum_cost: float, now_iso
         except Exception as e:
             logger.warning(f"Could not destroy pod on host: {e}")
     charge = final_cost
-    if inst.get("original_id"):  # Gamezone Originals: free promo minutes and the developer's share
+    if inst.get("original_id") and not inst.get("test_machine"):  # Originals: promo minutes and the developer's share
         try:
             charge = await originals_settle(inst, total_sec, final_cost)
         except Exception as e:
@@ -5522,10 +5522,14 @@ class GzTestMachineInput(BaseModel):
     gpu: str = Field("", max_length=40)
     location: str = Field("", max_length=60)
     launcher: str = Field("steam", max_length=10)
+    # 2026-12-05: a Gamezone Original to test instead of Steam/Epic. The machine downloads and unpacks it
+    # first; PG Connect then opens the game window directly (admin review test, or a tester).
+    original_id: str = Field("", max_length=20)
 
 
 def _test_session_view(inst: dict) -> dict:
-    out = {k: inst.get(k) for k in ("id", "join_code", "status", "gpu", "location", "launcher", "vm_host", "created_at")}
+    out = {k: inst.get(k) for k in ("id", "join_code", "status", "gpu", "location", "launcher", "vm_host", "created_at",
+                                     "original_id", "original_title", "setup_detail")}
     out["connect_url"] = f"productify://connect?code={inst['join_code']}"
     return out
 
@@ -5533,7 +5537,7 @@ def _test_session_view(inst: dict) -> dict:
 @api.get("/admin/gamezone/test-sessions")
 async def admin_list_test_sessions(user=Depends(current_user)):
     require_admin(user)
-    rows = await db.instances.find({"test_machine": True, "status": "running"}, {"_id": 0}).to_list(50)
+    rows = await db.instances.find({"test_machine": True, "status": {"$in": ["running", "starting"]}}, {"_id": 0}).to_list(50)
     return [_test_session_view(i) for i in rows]
 
 
@@ -5549,6 +5553,14 @@ async def admin_create_test_session(data: GzTestMachineInput, user=Depends(curre
         raise HTTPException(400, "Enter the machine's public IPv4 address.")
     if data.launcher not in gz_play.LAUNCHERS:
         raise HTTPException(400, "Unknown launcher.")
+    original = None
+    if data.original_id:
+        original = await db.originals.find_one({"id": data.original_id}, {"_id": 0})
+        if not original or original.get("status") == "removed":
+            raise HTTPException(404, "That Original doesn't exist.")
+        latest = gzo.with_pending(original)  # test the newest build, including an update waiting for review
+        if not any((latest.get("builds") or {}).get(p) for p in gzo.PLATFORMS):
+            raise HTTPException(409, "That Original has no build to test yet.")
     host = str(ip)
     old = await db.instances.find_one({"test_machine": True, "status": "running", "vm_host": host}, {"_id": 0})
     if old:
@@ -5574,15 +5586,42 @@ async def admin_create_test_session(data: GzTestMachineInput, user=Depends(curre
         "vm_host": host, "vm_ssh_port": data.ssh_port, "wg_port": data.wg_port, "wg_host_key": ready["host_key"],
         "logs": [f"[{now_iso[:19]}] Test machine {host} added by {user.get('email', 'an admin')}. Not billed."],
     }
+    if original:
+        latest = gzo.with_pending(original)
+        platform = next(p for p in ("linux", "windows") if (latest.get("builds") or {}).get(p))
+        doc.update({"original_id": original["id"], "original_title": original["title"], "original_platform": platform,
+                    "status": "starting", "setup_detail": f"Downloading {original['title']} onto the machine"})
     await db.instances.insert_one(doc)
+    if original:
+        spawn(test_session_prepare_original(doc["id"], latest["builds"][platform]))
     return _test_session_view(doc)
+
+
+async def test_session_prepare_original(session_id: str, build: dict):
+    """Unpack an Original on a test machine; the code works (PG Connect opens the game) once this is done."""
+    inst = await db.instances.find_one({"id": session_id}, {"_id": 0})
+    url = generate_r2_presigned_download(build["key"], expires_in=7200, bucket=ORIGINALS_BUCKET)
+    try:
+        if not url:
+            raise RuntimeError("the build file isn't in storage")
+        await asyncio.to_thread(gz_play.prepare_original, inst["vm_host"], int(inst["vm_ssh_port"]), url,
+                                inst["original_platform"], build["exe"])
+        now_iso = datetime.now(timezone.utc).isoformat()
+        await db.instances.update_one({"id": session_id, "status": "starting"}, {"$set": {"status": "running", "setup_detail": None},
+                                      "$push": {"logs": f"[{now_iso[:19]}] {inst['original_title']} is ready. PG Connect opens it directly."}})
+    except Exception as e:
+        logger.warning(f"test session {session_id}: original setup failed: {e}")
+        now_iso = datetime.now(timezone.utc).isoformat()
+        await db.instances.update_one({"id": session_id}, {"$set": {
+            "status": "terminated", "terminated_at": now_iso, "end_reason": "the game couldn't be set up",
+            "setup_detail": str(e)[:200]}})
 
 
 @api.post("/admin/gamezone/test-sessions/{session_id}/end")
 async def admin_end_test_session(session_id: str, user=Depends(current_user)):
     """Retire the session code and disconnect the tester. The VM itself keeps running."""
     require_admin(user)
-    inst = await db.instances.find_one({"id": session_id, "test_machine": True, "status": "running"}, {"_id": 0})
+    inst = await db.instances.find_one({"id": session_id, "test_machine": True, "status": {"$in": ["running", "starting"]}}, {"_id": 0})
     if not inst:
         raise HTTPException(404, "No running test session with that id.")
     now_iso = datetime.now(timezone.utc).isoformat()

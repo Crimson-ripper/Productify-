@@ -91,7 +91,8 @@ EOF
 cat > /home/$PLAYER/.config/sunshine/apps.json <<'EOF'
 {"env":{},"apps":[
  {"name":"Steam","image-path":"steam.png","working-dir":"/home/player","prep-cmd":[{"do":"/usr/local/bin/gamezone-refresh start","undo":"/usr/local/bin/gamezone-refresh stop"}],"detached":["/usr/games/steam -gamepadui -cef-disable-gpu -cef-disable-gpu-compositing"]},
- {"name":"Epic Games","working-dir":"/home/player","prep-cmd":[{"do":"/usr/local/bin/gamezone-refresh start","undo":"/usr/local/bin/gamezone-refresh stop"}],"detached":["/opt/heroic/Heroic.AppImage --no-sandbox --fullscreen"]}
+ {"name":"Epic Games","working-dir":"/home/player","prep-cmd":[{"do":"/usr/local/bin/gamezone-refresh start","undo":"/usr/local/bin/gamezone-refresh stop"}],"detached":["/opt/heroic/Heroic.AppImage --no-sandbox --fullscreen"]},
+ {"name":"Original","working-dir":"/home/player","prep-cmd":[{"do":"/usr/local/bin/gamezone-refresh start","undo":"/usr/local/bin/gamezone-refresh stop"}],"cmd":"/usr/local/bin/gamezone-original"}
 ]}
 EOF
 chown -R $PLAYER:$PLAYER /home/$PLAYER/.config
