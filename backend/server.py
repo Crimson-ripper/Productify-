@@ -4268,7 +4268,7 @@ async def gamezone_play_status():
 
 @api.get("/gamezone/play/machines")
 async def gamezone_play_machines(request: Request, country: str = "", lat: Optional[float] = None,
-                                 lon: Optional[float] = None, user=Depends(optional_user)):
+                                 lon: Optional[float] = None, original: str = "", user=Depends(optional_user)):
     """Gaming machines near the player with their hourly price. Region defaults to the IP's country."""
     if not _gz_play_enabled(user):
         return {"enabled": False, "machines": []}
@@ -4280,8 +4280,14 @@ async def gamezone_play_machines(request: Request, country: str = "", lat: Optio
     except Exception as e:
         logger.warning(f"gamezone machines {code}: {e}")
         raise HTTPException(503, "Couldn't load machines right now. Try again in a minute.")
+    machines, req = data["machines"], None
+    if original:  # a Gamezone Original: only machines that meet its approved minimum system
+        g = await db.originals.find_one({"id": original, "status": "approved"}, {"_id": 0, "machine_req": 1})
+        req = (g or {}).get("machine_req")
+        machines = [m for m in machines if gzo.meets(m, req)]
     return {"enabled": True, "country": code, "detected": detected, "searched": data["searched"],
-            "machines": data["machines"], "countries": sorted(pfy_geo.COUNTRIES),
+            "machines": machines, "countries": sorted(pfy_geo.COUNTRIES), "machine_req": req,
+            "runs_on": gzo.describe(req) if req else None,
             "launchers": [{"id": k, "name": v} for k, v in gz_play.LAUNCHERS.items()]}
 
 
@@ -4318,6 +4324,10 @@ async def gamezone_play_start(data: GamePlayStartInput, user=Depends(current_use
     row = gz_play.find_offer(data.offer_id)
     if not row:
         raise HTTPException(409, "That machine is no longer listed. Refresh the list and pick again.")
+    if data.original_id:
+        g_req = (await db.originals.find_one({"id": data.original_id}, {"_id": 0, "machine_req": 1}) or {}).get("machine_req")
+        if not gzo.meets(row, g_req):
+            raise HTTPException(409, f"That machine is below what this game needs ({gzo.describe(g_req)}). Pick another.")
     original = await originals_start(data.original_id, user, row["price"]) if data.original_id else {}
     session_id = f"gs-{uuid.uuid4().hex[:10]}"
     join_code = "".join(secrets.choice(JOIN_CODE_ALPHABET) for _ in range(8))
@@ -4440,8 +4450,11 @@ async def gamezone_play_worker(session_id: str):
     try:
         first = gz_play.find_offer(inst["offer_id"])
         listed = await asyncio.to_thread(gz_play.machines_near, inst["country"])
+        req = None
+        if inst.get("original_id"):  # backups must meet the game's approved minimum too
+            req = (await db.originals.find_one({"id": inst["original_id"]}, {"_id": 0, "machine_req": 1}) or {}).get("machine_req")
         options = [first] + [r for r in listed["machines"] if r["offer_id"] != inst["offer_id"]
-                             and r["price"] <= inst["hourly_price"] + 0.05][:2]
+                             and r["price"] <= inst["hourly_price"] + 0.05 and gzo.meets(r, req)][:2]
         for row in [r for r in options if r]:
             if not await wanted():
                 return
@@ -4740,6 +4753,16 @@ class OriginalMonetizeInput(BaseModel):
 class OriginalReviewInput(BaseModel):
     action: str = Field(pattern="^(approve|reject|remove)$")
     notes: str = Field("", max_length=1000)
+    # The minimum system the admin approves after testing (default: what the developer asked for).
+    machine_req: Optional[dict] = None
+
+
+class OriginalRequirementsInput(BaseModel):
+    gpu_tier: str = Field("rtx3060", max_length=20)
+    vram_gb: int = 0
+    ram_gb: int = 16
+    cpu_cores: int = 4
+    disk_gb: int = 20
 
 
 class OriginalReportInput(BaseModel):
@@ -4769,6 +4792,8 @@ def _original_public(g: dict) -> dict:
     out["play_hours"] = round(float(g.get("play_seconds") or 0) / 3600, 1)
     out["plays"] = int(g.get("plays") or 0)
     out["promo_active"] = bool(g.get("promo_minutes")) and float(g.get("promo_balance") or 0) >= 0.05
+    out["machine_req"] = g.get("machine_req")
+    out["runs_on"] = gzo.describe(g.get("machine_req"))
     return out
 
 
@@ -4778,6 +4803,7 @@ def _original_owner_view(g: dict) -> dict:
     out = _original_public(g)
     out.update({k: g.get(k) for k in ("review_notes", "created_at", "updated_at", "submitted_at", "update_status", "imports")})
     out["has_update"] = bool(live.get("pending"))
+    out["requirements"] = g.get("requirements")
     gh = dict(g.get("github") or {})
     out["github"] = gh or None
     out["promo_balance"] = gzo.money(g.get("promo_balance"))
@@ -4846,6 +4872,7 @@ async def originals_mine(user=Depends(current_user)):
     settings = await _originals_settings()
     return {"games": [_original_owner_view(g) for g in games], "settings": settings,
             "rules": {"promo_minutes": list(gzo.PROMO_MINUTES), "monetize_hours": gzo.MONETIZE_HOURS,
+                      "gpu_tiers": [{"id": k, "label": label} for k, _, label in gzo.GPU_TIERS], "max_disk_gb": gzo.MAX_DISK_GB,
                       "play_share_pct": settings["play_share_pct"],
                       "sale_dev_share_pct": round(gzo.SALE_DEV_SHARE * 100), "max_build_gb": gzo.MAX_BUILD_BYTES // 1024 ** 3,
                       "max_screenshots": gzo.MAX_SCREENSHOTS}}
@@ -4939,6 +4966,16 @@ async def originals_update(original_id: str, data: OriginalInput, user=Depends(c
     return await _changed(g, {"title": data.title.strip(), "tagline": data.tagline.strip(),
                               "description": data.description.strip(), "genre": data.genre.strip(),
                               "tags": [t.strip()[:24] for t in data.tags if t.strip()][:8]})
+
+
+@api.put("/originals/{original_id}/requirements")
+async def originals_requirements(original_id: str, data: OriginalRequirementsInput, user=Depends(current_user)):
+    g = await _my_original(original_id, user)
+    try:
+        req = gzo.clean_requirements(data.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return await _changed(g, {"requirements": req})
 
 
 @api.post("/originals/{original_id}/upload")
@@ -5075,7 +5112,8 @@ async def originals_submit(original_id: str, user=Depends(current_user)):
         raise HTTPException(409, "This game is already in review or live.")
     missing = [what for what, ok in (("a description of at least 20 characters", len(g.get("description") or "") >= 20),
                                      ("a cover image", g.get("cover_key")),
-                                     ("a Windows or Linux build", any((g.get("builds") or {}).get(p) for p in gzo.PLATFORMS))) if not ok]
+                                     ("a Windows or Linux build", any((g.get("builds") or {}).get(p) for p in gzo.PLATFORMS)),
+                                     ("the minimum system it needs", g.get("requirements"))) if not ok]
     if missing:
         raise HTTPException(400, "Add " + ", ".join(missing) + " before you submit.")
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -5415,6 +5453,10 @@ async def admin_originals_review(original_id: str, data: OriginalReviewInput, us
         fields = {"review_notes": data.notes.strip(), "reviewed_by": user["id"], "reviewed_at": now_iso}
         if data.action == "approve":  # the update goes live
             merged = gzo.with_pending(g)
+            try:
+                fields["machine_req"] = gzo.clean_requirements(data.machine_req or merged.get("requirements") or g.get("machine_req") or {})
+            except ValueError as e:
+                raise HTTPException(400, str(e))
             fields.update({k: merged.get(k) for k in g["pending"] if not k.startswith("builds__")})
             fields["builds"] = merged["builds"]
             fields.update({"pending": None, "update_status": None})
@@ -5426,6 +5468,10 @@ async def admin_originals_review(original_id: str, data: OriginalReviewInput, us
     fields = {"status": status, "review_notes": data.notes.strip(), "reviewed_by": user["id"], "reviewed_at": now_iso}
     if status == "approved":
         fields["approved_at"] = g.get("approved_at") or now_iso
+        try:
+            fields["machine_req"] = gzo.clean_requirements(data.machine_req or g.get("requirements") or {})
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     await db.originals.update_one({"id": original_id}, {"$set": fields})
     return {"ok": True, "status": status}
 

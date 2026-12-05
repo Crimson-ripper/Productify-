@@ -133,6 +133,7 @@ export default function OriginalGame() {
               your session, so saves are kept only if the game saves online.
             </p>
             <ul className="gzg-tips">{g.platforms.map((p) => <li key={p}>{PLATFORM[p]}</li>)}</ul>
+            {g.runs_on && <p className="gzg-status-note">Runs on: {g.runs_on}. Only machines that meet this are offered.</p>}
           </section>
 
           <section className="gzg-box">

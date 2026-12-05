@@ -2314,9 +2314,10 @@ header.topbar,.footer-grid{border:0!important}
 .gzo-update{padding:12px 14px;background:#2b2e34;box-shadow:inset 4px 0 0 var(--lime)}
 .gzo-update.u-pending_review{background:#3a2f12;color:#ffe7a3;box-shadow:none}
 .gzo-update.u-rejected{background:#3a1717;color:#ffb4a8;box-shadow:none}
-@media (max-width:560px){.gz-play{padding:16px}.gz-field select{min-width:0;width:100%}.gz-picker-row .gz-field{flex:1}}
-.gz-idle{display:flex;align-items:center;gap:6px;margin:8px 0;padding:8px 10px;border:1px solid var(--line);background:var(--surface);font-size:14px}
-
+.gzo-req{display:grid;grid-template-columns:2fr repeat(4,1fr);gap:10px;margin-top:8px}
+.gzo-req label{display:grid;gap:6px;font-size:14px;color:var(--gzg-fg2)}
+.gzo-review-req{display:grid;gap:6px;margin-top:10px;padding:12px;background:#24262b}
+@media (max-width:640px){.gzo-req{grid-template-columns:1fr 1fr}.gzo-req label:first-child{grid-column:1/-1}}
 /* Services dropdown (Gamezone, Creator Studio) */
 .nb-services{position:relative;display:flex;align-items:center}
 .nb-services-btn{display:inline-flex;align-items:center;gap:4px;padding:10px 12px;background:transparent;border:0;color:#b9bbb5;font:600 15px var(--font-body);cursor:pointer;transition:color .2s}

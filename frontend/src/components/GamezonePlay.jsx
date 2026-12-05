@@ -46,7 +46,7 @@ export default function GamezonePlay({ downloadUrl }) {
   const loadMachines = useCallback(async (c) => {
     setLoadingList(true);
     try {
-      const res = await api.get("/gamezone/play/machines", { params: c ? { country: c } : {} });
+      const res = await api.get("/gamezone/play/machines", { params: { ...(c ? { country: c } : {}), ...(originalId ? { original: originalId } : {}) } });
       setEnabled(res.data.enabled);
       if (!res.data.enabled) return;
       setCountry(res.data.country);
@@ -60,7 +60,7 @@ export default function GamezonePlay({ downloadUrl }) {
     } finally {
       setLoadingList(false);
     }
-  }, []);
+  }, [originalId]);
 
   const loadSession = useCallback(async () => {
     if (!user) return;
@@ -213,7 +213,12 @@ export default function GamezonePlay({ downloadUrl }) {
 
             <div className="gz-machines" role="radiogroup" aria-label="Machines near you">
               {loadingList && machines.length === 0 && <p className="gz-muted">Looking for machines near you…</p>}
-              {!loadingList && machines.length === 0 && <p className="gz-muted">No gaming machines are free near this region right now. Try another region or check back soon.</p>}
+              {!loadingList && machines.length === 0 && (
+                <p className="gz-muted">
+                  {original?.runs_on ? `No machine near this region meets what ${original.title} needs (${original.runs_on}) right now. Try another region or check back soon.`
+                    : "No gaming machines are free near this region right now. Try another region or check back soon."}
+                </p>
+              )}
               {machines.map((m) => (
                 <label key={m.offer_id} className={`gz-machine${m.offer_id === offerId ? " on" : ""}`}>
                   <input type="radio" name="gz-machine" checked={m.offer_id === offerId} onChange={() => setOfferId(m.offer_id)} />

@@ -222,6 +222,27 @@ function FileUpload({ game, kind, label, accept, needsExe, onDone }) {
   );
 }
 
+const DEFAULT_REQ = { gpu_tier: "rtx3060", vram_gb: 8, ram_gb: 16, cpu_cores: 4, disk_gb: 20 };
+
+// Minimum system fields: GPU class, VRAM, RAM, CPU cores, disk (used by the developer and the reviewer).
+function ReqFields({ value, onChange, tiers, maxDisk }) {
+  const v = { ...DEFAULT_REQ, ...(value || {}) };
+  const set = (k) => (e) => onChange({ ...v, [k]: k === "gpu_tier" ? e.target.value : Number(e.target.value) });
+  return (
+    <div className="gzo-req">
+      <label>GPU
+        <select value={v.gpu_tier} onChange={set("gpu_tier")}>
+          {(tiers || []).map((t) => <option key={t.id} value={t.id}>{t.label} or better</option>)}
+        </select>
+      </label>
+      <label>VRAM (GB)<input type="number" min="0" max="48" value={v.vram_gb} onChange={set("vram_gb")} /></label>
+      <label>RAM (GB)<input type="number" min="4" max="256" value={v.ram_gb} onChange={set("ram_gb")} /></label>
+      <label>CPU cores<input type="number" min="2" max="64" value={v.cpu_cores} onChange={set("cpu_cores")} /></label>
+      <label>Disk (GB)<input type="number" min="1" max={maxDisk || 150} value={v.disk_gb} onChange={set("disk_gb")} /></label>
+    </div>
+  );
+}
+
 function ScanResult({ scan }) {
   if (!scan) return <span className="gzo-muted">Checks run when you submit.</span>;
   return (
@@ -237,6 +258,16 @@ function ScanResult({ scan }) {
 
 function GameEditor({ game, rules, onChange }) {
   const [deposit, setDeposit] = useState("");
+  const [req, setReq] = useState(game.requirements || DEFAULT_REQ);
+  const saveReq = async () => {
+    try {
+      const r = await api.put(`/originals/${game.id}/requirements`, req);
+      onChange(r.data.game);
+      toast.success("Minimum system saved");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Couldn't save it"));
+    }
+  };
   const [price, setPrice] = useState(game.set_price || "");
   const call = async (path, body, ok) => {
     try {
@@ -292,6 +323,14 @@ function GameEditor({ game, rules, onChange }) {
         </div>
       ))}
       <GithubPanel game={game} onChange={onChange} />
+
+      <h4>Minimum system</h4>
+      <p className="gzo-muted">What the game needs to run well. We test it on a machine like this before approving it, and players only see machines that meet what we approve.</p>
+      <ReqFields value={req} onChange={setReq} tiers={rules.gpu_tiers} maxDisk={rules.max_disk_gb} />
+      <div className="gzo-row">
+        <button type="button" className="secondary-button" onClick={saveReq}>Save minimum system</button>
+        {game.runs_on && <span className="gzo-muted">Approved: {game.runs_on}</span>}
+      </div>
 
       <h4>Cover and screenshots</h4>
       <div className="gzo-media">
@@ -362,7 +401,7 @@ function GameEditor({ game, rules, onChange }) {
 }
 
 // "Add a game": details plus the game file (upload, link or GitHub) in one form.
-function NewGame({ onCreated, onCancel }) {
+function NewGame({ onCreated, onCancel, rules }) {
   const [f, setF] = useState({ title: "", tagline: "", genre: "", tags: "", description: "" });
   const [platform, setPlatform] = useState("windows");
   const [mode, setMode] = useState("file");
@@ -372,6 +411,7 @@ function NewGame({ onCreated, onCancel }) {
   const [match, setMatch] = useState("");
   const [exe, setExe] = useState("");
   const [step, setStep] = useState(null);
+  const [req, setReq] = useState(DEFAULT_REQ);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const create = async (e) => {
     e.preventDefault();
@@ -381,6 +421,7 @@ function NewGame({ onCreated, onCancel }) {
     try {
       setStep("Creating the game…");
       game = (await api.post("/originals", { ...f, tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean) })).data.game;
+      game = (await api.put(`/originals/${game.id}/requirements`, req)).data.game;
       if (hasSource) {
         if (mode === "file") {
           game = await uploadFile(game.id, platform, file, exe, (pct) => setStep(`Uploading the game file… ${pct}%`));
@@ -443,6 +484,12 @@ function NewGame({ onCreated, onCancel }) {
           <p className="gzo-muted">A .zip of the whole game folder, up to 4 GB. You can add the other platform and change files later.</p>
         </fieldset>
 
+        <fieldset className="gzo-filebox">
+          <legend>Minimum system</legend>
+          <ReqFields value={req} onChange={setReq} tiers={rules?.gpu_tiers} maxDisk={rules?.max_disk_gb} />
+          <p className="gzo-muted">We test the game on a machine like this before approving it.</p>
+        </fieldset>
+
         <div className="gzo-row">
           <button className="primary-button" disabled={!!step}>{step || "Create game"}</button>
           <button type="button" className="secondary-button" onClick={onCancel} disabled={!!step}>Cancel</button>
@@ -472,15 +519,30 @@ function Earnings() {
   );
 }
 
+function ReviewItemReq({ g, tiers, value, onChange }) {
+  return (
+    <div className="gzo-review-req">
+      <div className="gzo-muted">Developer asks for: {g.requirements ? `${(tiers.find((t) => t.id === g.requirements.gpu_tier) || {}).label || g.requirements.gpu_tier}, ${g.requirements.vram_gb} GB VRAM, ${g.requirements.ram_gb} GB RAM, ${g.requirements.cpu_cores} cores, ${g.requirements.disk_gb} GB disk` : "nothing yet"}</div>
+      <div className="gzo-muted">Approve for (after testing it in Admin → Gamezone test codes):</div>
+      <ReqFields value={value} onChange={onChange} tiers={tiers} />
+    </div>
+  );
+}
+
 function ReviewQueue() {
   const [status, setStatus] = useState("pending_review");
   const [data, setData] = useState(null);
+  const [reqs, setReqs] = useState({});
+  const tiers = [
+    { id: "rtx3060", label: "RTX 3060 class" }, { id: "rtx3070", label: "RTX 3070 / RTX 4060 Ti class" },
+    { id: "rtx3080", label: "RTX 3080 / RTX 4070 class" }, { id: "rtx4080", label: "RTX 4080 class" }, { id: "rtx4090", label: "RTX 4090 class" },
+  ];
   const load = useCallback(() => api.get("/admin/originals", { params: { status } }).then((r) => setData(r.data), () => setData({ games: [] })), [status]);
   useEffect(() => { load(); }, [load]);
   const review = async (g, action) => {
     const notes = action === "approve" ? "" : window.prompt("Note for the developer (why, what to change):") || "";
     try {
-      await api.post(`/admin/originals/${g.id}/review`, { action, notes });
+      await api.post(`/admin/originals/${g.id}/review`, { action, notes, ...(action === "approve" ? { machine_req: reqs[g.id] || g.requirements || g.machine_req } : {}) });
       toast.success(`${g.title}: ${{ approve: "approved", reject: "sent back for changes", remove: "removed" }[action]}`);
       load();
     } catch (err) {
@@ -516,6 +578,10 @@ function ReviewQueue() {
           {Object.entries(g.builds || {}).map(([p, b]) => (
             <div key={p}><b>{p}</b> · {b.exe} · {gb(b.size)} <ScanResult scan={b.scan} /></div>
           ))}
+          {(g.status !== "approved" || g.is_update) && (
+            <ReviewItemReq g={g} tiers={tiers} value={reqs[g.id] || g.requirements || g.machine_req}
+                           onChange={(v) => setReqs((r) => ({ ...r, [g.id]: v }))} />
+          )}
           <div className="gzo-row">
             {(g.status !== "approved" || g.is_update) && <button className="primary-button" onClick={() => review(g, "approve")}>{g.is_update ? "Approve update" : "Approve"}</button>}
             {(g.status === "pending_review" || g.is_update) && <button className="secondary-button" onClick={() => review(g, "reject")}>Ask for changes</button>}
@@ -560,7 +626,7 @@ export default function OriginalsStudio() {
         {data?.rules && (
           <>
             {creating ? (
-              <NewGame onCreated={(g) => { replace(g); setCreating(false); setOpen(g.id); }} onCancel={() => setCreating(false)} />
+              <NewGame rules={data.rules} onCreated={(g) => { replace(g); setCreating(false); setOpen(g.id); }} onCancel={() => setCreating(false)} />
             ) : (
               <button className="primary-button gzo-new" onClick={() => setCreating(true)}><Upload size={15} /> Add a game</button>
             )}

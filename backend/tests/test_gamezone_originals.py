@@ -217,12 +217,20 @@ class StudioTests(_Base):
         self.c.post(f"/api/originals/{g['id']}/files", json={"kind": "windows", "key": up["key"], "exe": "Star/Star.exe"})
         img = self.c.post(f"/api/originals/{g['id']}/upload", json={"kind": "cover", "filename": "c.png", "size": 10, "content_type": "image/png"}).json()
         self.c.post(f"/api/originals/{g['id']}/files", json={"kind": "cover", "key": img["key"]})
+        self.assertEqual(self.c.post(f"/api/originals/{g['id']}/submit").status_code, 400)  # no minimum system yet
+        bad = self.c.put(f"/api/originals/{g['id']}/requirements", json={"gpu_tier": "gtx480", "ram_gb": 16, "cpu_cores": 4, "disk_gb": 10})
+        self.assertEqual(bad.status_code, 400)
+        self.c.put(f"/api/originals/{g['id']}/requirements", json={"gpu_tier": "rtx3070", "vram_gb": 8, "ram_gb": 16, "cpu_cores": 6, "disk_gb": 12})
         self.assertEqual(self.c.post(f"/api/originals/{g['id']}/submit").json()["game"]["status"], "pending_review")
         self.assertEqual(self.c.get("/api/originals").json()["games"], [])  # not public before approval
         self.assertEqual(self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve"}).status_code, 403)
-        self.as_user("admin", role="admin")
-        self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve"})
-        self.assertEqual([x["slug"] for x in self.c.get("/api/originals").json()["games"]], ["star-garden"])
+        self.as_user("admin", role="admin")  # after a test session, the admin approves a higher minimum
+        self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve", "machine_req": {
+            "gpu_tier": "rtx3080", "vram_gb": 10, "ram_gb": 32, "cpu_cores": 8, "disk_gb": 12}})
+        live = self.c.get("/api/originals").json()["games"]
+        self.assertEqual([x["slug"] for x in live], ["star-garden"])
+        self.assertEqual(live[0]["machine_req"]["gpu_tier"], "rtx3080")
+        self.assertTrue(live[0]["runs_on"].startswith("RTX 3080 / RTX 4070 class or better"))
         self.as_user("dev")  # an edit to a live game waits as an update; the live version stays
         upd = self.c.put(f"/api/originals/{g['id']}", json={"title": "Star Garden", "description": "Now with comets and more stars."}).json()["game"]
         self.assertTrue(upd["has_update"])
@@ -496,6 +504,18 @@ class TestCodeTests(_Base):
         sc = gzo.prepare_script("https://x/b.zip", "linux", "G/run.sh")
         self.assertIn("'name': 'Original'", sc)
         self.assertIn("systemctl restart gamezone-kiosk", sc)
+
+
+class RequirementTests(unittest.TestCase):
+    def test_meets(self):
+        req = gzo.clean_requirements({"gpu_tier": "rtx3070", "vram_gb": 8, "ram_gb": 16, "cpu_cores": 6, "disk_gb": 20})
+        ok = {"score": 135, "vram_gb": 16, "ram_gb": 32, "cpu_cores": 8}  # RTX 4060 Ti, scored below 3070 class (138)
+        self.assertFalse(gzo.meets(ok, req))
+        self.assertTrue(gzo.meets({**ok, "score": 170}, req))
+        self.assertFalse(gzo.meets({**ok, "score": 170, "ram_gb": 8}, req))
+        self.assertTrue(gzo.meets(ok, None))
+        with self.assertRaises(ValueError):
+            gzo.clean_requirements({"gpu_tier": "rtx3060", "disk_gb": 500})
 
 
 class ReaperTests(_Base):

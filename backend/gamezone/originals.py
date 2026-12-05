@@ -304,3 +304,55 @@ def with_pending(g: dict) -> dict:
         else:
             out[k] = v
     return out
+
+
+# ---- Minimum system (2026-12-05): the developer states it, an admin approves it after a test session,
+# and players only see machines that meet the approved minimum. GPU classes use vast_gaming_filter's scores.
+GPU_TIERS = [  # id, GPU score floor, label
+    ("rtx3060", 100, "RTX 3060 class"),
+    ("rtx3070", 138, "RTX 3070 / RTX 4060 Ti class"),
+    ("rtx3080", 170, "RTX 3080 / RTX 4070 class"),
+    ("rtx4080", 245, "RTX 4080 class"),
+    ("rtx4090", 320, "RTX 4090 class"),
+]
+TIER_SCORE = {k: s for k, s, _ in GPU_TIERS}
+TIER_LABEL = {k: label for k, _, label in GPU_TIERS}
+MAX_DISK_GB = 150  # the gaming VMs have 200 GB; the rest is the system, Proton and the download
+REQ_LIMITS = {"vram_gb": (0, 48), "ram_gb": (4, 256), "cpu_cores": (2, 64), "disk_gb": (1, MAX_DISK_GB)}
+
+
+def clean_requirements(req: dict) -> dict:
+    """Validate a minimum system: {gpu_tier, vram_gb, ram_gb, cpu_cores, disk_gb}. Raises ValueError."""
+    tier = (req or {}).get("gpu_tier") or "rtx3060"
+    if tier not in TIER_SCORE:
+        raise ValueError("Pick one of the GPU classes.")
+    out = {"gpu_tier": tier}
+    for k, (lo, hi) in REQ_LIMITS.items():
+        try:
+            v = int((req or {}).get(k) or lo)
+        except (TypeError, ValueError):
+            raise ValueError(f"{k} must be a whole number.")
+        if not lo <= v <= hi:
+            raise ValueError(f"{k} must be between {lo} and {hi}.")
+        out[k] = v
+    return out
+
+
+def meets(row: dict, req) -> bool:
+    """Does a machine-list row (vast_play._row) meet an approved minimum? No minimum: any gaming machine."""
+    if not req:
+        return True
+    return (float(row.get("score") or 0) >= TIER_SCORE.get(req.get("gpu_tier"), 0)
+            and int(row.get("vram_gb") or 0) >= int(req.get("vram_gb") or 0)
+            and int(row.get("ram_gb") or 0) >= int(req.get("ram_gb") or 0)
+            and int(row.get("cpu_cores") or 0) >= int(req.get("cpu_cores") or 0))
+
+
+def describe(req) -> str:
+    if not req:
+        return ""
+    parts = [f"{TIER_LABEL.get(req.get('gpu_tier'), 'Gaming GPU')} or better"]
+    if req.get("vram_gb"):
+        parts.append(f"{req['vram_gb']} GB VRAM")
+    parts += [f"{req.get('ram_gb')} GB RAM", f"{req.get('cpu_cores')} CPU cores", f"{req.get('disk_gb')} GB disk"]
+    return ", ".join(parts)
