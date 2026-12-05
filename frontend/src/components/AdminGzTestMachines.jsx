@@ -9,7 +9,7 @@ import { toast } from "sonner";
 // 2026-12-05: or pick a Gamezone Original; the machine downloads it first and PG Connect opens the game directly.
 export default function AdminGzTestMachines() {
   const [rows, setRows] = useState([]);
-  const [form, setForm] = useState({ host: "", gpu: "", location: "", launcher: "steam", original_id: "" });
+  const [form, setForm] = useState({ host: "", gpu: "", location: "", launcher: "steam", original_id: "", ssh_port: 22, wg_port: 51820 });
   const [originals, setOriginals] = useState([]);
   const [busy, setBusy] = useState(false);
 
@@ -38,7 +38,8 @@ export default function AdminGzTestMachines() {
     e.preventDefault();
     setBusy(true);
     try {
-      const res = await api.post("/admin/gamezone/test-sessions", { ...form, host: form.host.trim() });
+      const res = await api.post("/admin/gamezone/test-sessions", { ...form, host: form.host.trim(),
+                                                                       ssh_port: Number(form.ssh_port) || 22, wg_port: Number(form.wg_port) || 51820 });
       toast.success(res.data.status === "starting"
         ? `Session code ${res.data.join_code} made. The game is being set up on the machine; the code works once it shows "Ready".`
         : `Session code ${res.data.join_code} is ready`);
@@ -78,6 +79,8 @@ export default function AdminGzTestMachines() {
           <label>Public IP address<input required value={form.host} onChange={set("host")} placeholder="216.48.177.6" maxLength={15} inputMode="decimal" /></label>
           <label>GPU<input value={form.gpu} onChange={set("gpu")} placeholder="Tesla T4" maxLength={40} /></label>
           <label>Location<input value={form.location} onChange={set("location")} placeholder="Delhi, IN" maxLength={60} /></label>
+          <label>SSH port<input type="number" value={form.ssh_port} onChange={set("ssh_port")} /></label>
+          <label>WireGuard port (UDP)<input type="number" value={form.wg_port} onChange={set("wg_port")} /></label>
           <label>Game
             <select value={form.original_id ? `o:${form.original_id}` : form.launcher}
                     onChange={(e) => {

@@ -17,14 +17,15 @@ const TABS = [
 const PLATFORM = { windows: "Windows", linux: "Linux" };
 
 function TestPanel({ game, sessions, onChanged }) {
-  const [form, setForm] = useState({ host: "", gpu: "", location: "" });
+  const [form, setForm] = useState({ host: "", gpu: "", location: "", ssh_port: 22, wg_port: 51820 });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const makeCode = async (e) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api.post("/admin/gamezone/test-sessions", { ...form, host: form.host.trim(), launcher: "steam", original_id: game.id });
+      const r = await api.post("/admin/gamezone/test-sessions", { ...form, host: form.host.trim(), ssh_port: Number(form.ssh_port) || 22,
+                                                                     wg_port: Number(form.wg_port) || 51820, launcher: "steam", original_id: game.id });
       toast.success(`Code ${r.data.join_code} made. The game is being set up on the machine; it works once it shows "running".`);
       onChanged();
     } catch (err) {
@@ -49,6 +50,11 @@ function TestPanel({ game, sessions, onChanged }) {
             <input required value={form.host} onChange={set("host")} placeholder="Public IP, e.g. 164.52.192.64" maxLength={15} aria-label="Machine IP" />
             <input value={form.gpu} onChange={set("gpu")} placeholder="GPU, e.g. NVIDIA L4" maxLength={40} aria-label="GPU" />
           </div>
+          <div className="gzo-form-row">
+            <label className="gzo-field">SSH port<input type="number" value={form.ssh_port} onChange={set("ssh_port")} /></label>
+            <label className="gzo-field">WireGuard port (UDP)<input type="number" value={form.wg_port} onChange={set("wg_port")} /></label>
+          </div>
+          <p className="gzo-muted">E2E machines use 22 and 51820. Vast machines show their own ports.</p>
           <button className="secondary-button" disabled={busy}>{busy ? "Checking the machine…" : "Make a test code"}</button>
         </form>
       </div>
