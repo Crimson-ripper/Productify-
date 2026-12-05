@@ -200,7 +200,7 @@ done
 SUNCONF=/home/$PLAYER/.config/sunshine
 install -d -o "$PLAYER" -g "$PLAYER" "$SUNCONF"
 cat > "$SUNCONF/sunshine.conf" <<EOF
-sunshine_name = Productify Gamezone
+sunshine_name = Gamezone
 encoder = nvenc
 origin_web_ui_allowed = pc
 min_log_level = info

@@ -78,7 +78,7 @@ cat > /home/$PLAYER/.config/openbox/rc.xml <<'EOF'
 </openbox_config>
 EOF
 cat > /home/$PLAYER/.config/sunshine/sunshine.conf <<'EOF'
-sunshine_name = Productify Gamezone
+sunshine_name = Gamezone
 capture = x11
 encoder = nvenc
 origin_web_ui_allowed = pc

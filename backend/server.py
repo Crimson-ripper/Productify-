@@ -4668,7 +4668,7 @@ async def gamezone_connect(code: str, data: Optional[GzConnectInput] = None):
     return {
         "session_id": session_ref,
         "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(timespec="seconds"),
-        "host": {"name": "Productify Gamezone", "address": f"{gz_play.WG_NET}.1", "http_port": 47989},
+        "host": {"name": "Gamezone", "address": f"{gz_play.WG_NET}.1", "http_port": 47989},
         "pairing": {"mode": "pin", "pin": pin, "pair_token": pair_token},
         # name: what PG Connect up to 0.1.7 opens; choices: PG Connect 0.1.8+ lets the player pick and
         # switch between these inside the app (2026-11-22).
