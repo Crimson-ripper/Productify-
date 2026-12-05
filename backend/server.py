@@ -1228,7 +1228,7 @@ async def create_product(data: ProductInput, user=Depends(current_user)):
 @api.get("/rentals")
 async def rentals(q: str = "", sort: str = "recent", partners: bool = False):
     rows = await db.rentals.find({"status": "approved"}, {"_id": 0, "pairing_token": 0}).to_list(200)
-    busy = {i["rental_id"] for i in await db.instances.find({"status": {"$in": ["running", "paused"]}}, {"_id": 0, "rental_id": 1}).to_list(1000)}
+    busy = {i.get("rental_id") for i in await db.instances.find({"status": {"$in": ["running", "paused"]}}, {"_id": 0, "rental_id": 1}).to_list(1000)}  # Gamezone test sessions have no rental
     for r in rows:
         add_availability(r, busy)
     if partners and partners_enabled():
@@ -1276,7 +1276,7 @@ async def notify_available_gpus():
     if not watches:
         return
     rows = await db.rentals.find({"status": "approved"}, {"_id": 0, "pairing_token": 0}).to_list(1000)
-    busy = {i["rental_id"] for i in await db.instances.find({"status": {"$in": ["running", "paused"]}}, {"_id": 0, "rental_id": 1}).to_list(5000)}
+    busy = {i.get("rental_id") for i in await db.instances.find({"status": {"$in": ["running", "paused"]}}, {"_id": 0, "rental_id": 1}).to_list(5000)}  # Gamezone test sessions have no rental
     free = {}
     for r in rows:
         add_availability(r, busy)

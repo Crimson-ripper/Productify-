@@ -72,6 +72,15 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(self.sent[-1], ("u1@example.com", "RTX 4090", "r-b"))
         self.assertEqual(self.db.gpu_watches.rows, [])  # each request emails once
 
+    def test_running_session_without_rental(self):
+        # Gamezone test codes (E2E machines we run) are running instances with no rental_id (2026-12-05 bug:
+        # KeyError 'rental_id' broke these emails every minute and /api/rentals returned 500).
+        self.db.instances.rows.append({"id": "gt-1", "kind": "game", "test_machine": True, "status": "running"})
+        self.assertEqual(self.c.get("/api/rentals").status_code, 200)
+        self.c.post("/api/rentals/r-a/notify")
+        self.run_check(online={"r-a"})
+        self.assertEqual(self.sent, [("u1@example.com", "RTX 3060", "r-a")])
+
     def test_unwatch(self):
         self.c.post("/api/rentals/r-a/notify")
         self.c.delete("/api/rentals/r-a/notify")
