@@ -17,6 +17,7 @@ const STATUS = {
   removed: "Removed by Productify",
 };
 const gb = (n) => `${(n / 1024 ** 3).toFixed(2)} GB`;
+const settingsShare = (rules) => `${rules.play_share_pct ?? 0.1}%`;
 
 function putFile(url, file, contentType, onProgress) {
   return new Promise((resolve, reject) => {
@@ -331,24 +332,30 @@ function GameEditor({ game, rules, onChange }) {
         <button className="secondary-button" disabled={!deposit} onClick={() => call("/promo/withdraw", { amount: Number(deposit) }, "Moved back to your credits")}>Take back</button>
       </div>
 
-      <h4><Coins size={16} /> Earning</h4>
-      {!game.can_monetize ? (
+      <h4><Coins size={16} /> Price</h4>
+      <p className="gzo-muted">Free, or a price in credits that players pay once to own the game. You get {rules.sale_dev_share_pct}% of each sale, from the first one.</p>
+      <div className="gzo-row">
+        <input type="number" min="0" step="0.5" value={price} onChange={(e) => setPrice(e.target.value)} aria-label="Price in credits" placeholder="0 = free" />
+        <button className="primary-button" onClick={() => call("/price", { price: Number(price || 0) }, Number(price || 0) > 0 ? "Price saved" : "The game is free")}>Save price</button>
+        <span className="gzo-muted">Now: {game.price > 0 ? money(game.price) : "Free"}</span>
+      </div>
+
+      <h4><Coins size={16} /> Play-time share</h4>
+      {game.monetized ? (
+        <p className="gzo-muted">On. You get {settingsShare(rules)} of what players pay while they play your game.</p>
+      ) : !game.can_monetize ? (
         <>
-          <p className="gzo-muted">A game can earn once players have played it {rules.monetize_hours} hours in total (your own play doesn't count). {game.hours_to_monetize} hours to go.</p>
+          <p className="gzo-muted">
+            On top of sales, you can earn {settingsShare(rules)} of what players pay while they play your game. It unlocks once players have
+            played it {rules.monetize_hours} hours in total (your own play doesn't count). {game.hours_to_monetize} hours to go.
+          </p>
           <div className="gzo-bar" role="progressbar" aria-valuenow={hoursPct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${hoursPct}%` }} /></div>
         </>
       ) : (
-        <>
-          <p className="gzo-muted">
-            Earning {game.monetized ? "is on" : "is available"}. You get {rules.sale_dev_share_pct}% of each sale and a share of the play time players pay for. Set a price of 0 to keep it free.
-          </p>
-          <div className="gzo-row">
-            <input type="number" min="0" step="0.5" value={price} onChange={(e) => setPrice(e.target.value)} aria-label="Price in credits" placeholder="Price" />
-            <button className="primary-button" onClick={() => call("/monetize", { price: Number(price || 0) }, game.monetized ? "Price updated" : "Earning turned on")}>
-              {game.monetized ? "Update price" : "Turn on earning"}
-            </button>
-          </div>
-        </>
+        <div className="gzo-row">
+          <span className="gzo-muted">Unlocked: players have played it {rules.monetize_hours}+ hours.</span>
+          <button className="primary-button" onClick={() => call("/monetize", undefined, "Play-time share turned on")}>Turn on play-time share</button>
+        </div>
       )}
     </div>
   );

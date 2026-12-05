@@ -8,10 +8,10 @@ Rules decided with the founder (CLAUDE.md decisions log, 2026-12-03):
   "Original" app starts it (Linux natively, Windows through Proton via umu-launcher).
 - Promo: the developer deposits credits into a game's promo balance and picks 15, 20 or 30 free
   minutes per visitor (once per visitor per game); that GPU time is charged to the deposit.
-- Money: a game can earn only after players (not its developer) have played it 100 hours in total
-  and the developer turns earning on. Then it may have a price (developer gets 90% of each sale) and
-  the developer gets a share of the GPU time players pay for while playing it (admin setting, 5%).
-  Earnings are recorded in a ledger; payouts are held until the legal/payment review is done.
+- Money (2026-12-05): a paid game sells from day one (developer gets 90% of each sale). Separately, after
+  players (not its developer) have played it 100 hours in total, the developer can turn on a play-time
+  share: 0.1% of what players pay while playing it (admin setting). Earnings are recorded in a ledger;
+  payouts are held until the legal/payment review is done.
 
 Pure helpers only (no DB, no network) so they are easy to test.
 """
@@ -30,7 +30,7 @@ IMAGE_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 PROMO_MINUTES = (15, 20, 30)
 MONETIZE_HOURS = 100
 SALE_DEV_SHARE = 0.90
-DEFAULT_PLAY_SHARE = 0.05
+DEFAULT_PLAY_SHARE = 0.001   # 0.1% of what players pay while playing (2026-12-05)
 MAX_PRICE = 100.0                        # credits (1 credit = US$1)
 APP_NAME = "Original"                    # Sunshine app in the kiosk's apps.json
 GAME_DIR = "/home/player/original"

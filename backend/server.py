@@ -92,6 +92,8 @@ R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "").strip()
 R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
 R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()
 R2_BUCKET_NAME = os.environ.get("R2_BUCKET_NAME", "").strip()
+# Gamezone Originals builds and images live in their own bucket (2026-12-05); same R2 account and keys.
+ORIGINALS_BUCKET = os.environ.get("ORIGINALS_R2_BUCKET", "").strip() or R2_BUCKET_NAME
 R2_PUBLIC_URL = (os.environ.get("R2_PUBLIC_URL") or "").strip().rstrip("/")
 R2_ENDPOINT_URL = (os.environ.get("R2_ENDPOINT_URL") or "").strip() or (f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com" if R2_ACCOUNT_ID else "")
 
@@ -176,15 +178,15 @@ def get_object(path: str):
     return r.content, r.headers.get("Content-Type", "application/octet-stream")
 
 
-def generate_r2_presigned_upload(path: str, content_type: str = "application/octet-stream", expires_in: int = 7200):
+def generate_r2_presigned_upload(path: str, content_type: str = "application/octet-stream", expires_in: int = 7200, bucket: str = ""):
     """Generate direct-to-R2 presigned upload URL for multi-GB game packages without buffering in server RAM."""
     r2 = init_r2_storage()
-    if not r2 or not R2_BUCKET_NAME:
+    if not r2 or not (bucket or R2_BUCKET_NAME):
         return None
     try:
         url = r2.generate_presigned_url(
             "put_object",
-            Params={"Bucket": R2_BUCKET_NAME, "Key": path, "ContentType": content_type},
+            Params={"Bucket": bucket or R2_BUCKET_NAME, "Key": path, "ContentType": content_type},
             ExpiresIn=expires_in,
         )
         return url
@@ -193,17 +195,17 @@ def generate_r2_presigned_upload(path: str, content_type: str = "application/oct
         return None
 
 
-def generate_r2_presigned_download(path: str, expires_in: int = 7200):
+def generate_r2_presigned_download(path: str, expires_in: int = 7200, bucket: str = ""):
     """Generate high-speed direct download URL for host nodes from Cloudflare R2 with zero egress fees."""
     r2 = init_r2_storage()
-    if not r2 or not R2_BUCKET_NAME:
+    if not r2 or not (bucket or R2_BUCKET_NAME):
         if R2_PUBLIC_URL and path:
             return f"{R2_PUBLIC_URL}/{path.lstrip('/')}"
         return None
     try:
         url = r2.generate_presigned_url(
             "get_object",
-            Params={"Bucket": R2_BUCKET_NAME, "Key": path},
+            Params={"Bucket": bucket or R2_BUCKET_NAME, "Key": path},
             ExpiresIn=expires_in,
         )
         return url
@@ -4491,7 +4493,7 @@ async def gamezone_play_worker(session_id: str):
                 await _log(session_id, f"Machine ready. Downloading {inst.get('original_title') or 'the game'} onto it.")
                 g = await db.originals.find_one({"id": inst["original_id"]}, {"_id": 0}) or {}
                 build = (g.get("builds") or {}).get(inst.get("original_platform")) or {}
-                url = generate_r2_presigned_download(build["key"], expires_in=7200) if build.get("key") else None
+                url = generate_r2_presigned_download(build["key"], expires_in=7200, bucket=ORIGINALS_BUCKET) if build.get("key") else None
                 try:
                     if not url:
                         raise RuntimeError("the game's build is missing")
@@ -4760,7 +4762,7 @@ def _original_public(g: dict) -> dict:
     out = {k: g.get(k) for k in ("id", "slug", "title", "tagline", "description", "genre", "tags", "developer_name",
                                  "promo_minutes", "monetized", "status", "approved_at")}
     out["likes"], out["dislikes"] = int(g.get("likes") or 0), int(g.get("dislikes") or 0)
-    out["price"] = float(g.get("price") or 0) if g.get("monetized") else 0.0
+    out["price"] = float(g.get("price") or 0)  # a paid game sells from day one (90% to the developer)
     out["platforms"] = [p for p in gzo.PLATFORMS if (g.get("builds") or {}).get(p)]
     out["cover"] = _media_name(g.get("cover_key"))
     out["screenshots"] = [_media_name(k) for k in g.get("screenshot_keys") or []]
@@ -4813,7 +4815,7 @@ async def _has_played(original_id: str, user_id: str) -> bool:
 
 
 async def _owns_original(g: dict, user_id: str) -> bool:
-    if g.get("developer_id") == user_id or not (g.get("monetized") and float(g.get("price") or 0) > 0):
+    if g.get("developer_id") == user_id or float(g.get("price") or 0) <= 0:
         return True
     return bool(await db.original_purchases.find_one({"original_id": g["id"], "user_id": user_id}, {"_id": 0, "id": 1}))
 
@@ -4841,8 +4843,10 @@ async def originals_list(sort: str = "top", q: str = ""):
 @api.get("/originals/studio/mine")
 async def originals_mine(user=Depends(current_user)):
     games = await db.originals.find({"developer_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
-    return {"games": [_original_owner_view(g) for g in games], "settings": await _originals_settings(),
+    settings = await _originals_settings()
+    return {"games": [_original_owner_view(g) for g in games], "settings": settings,
             "rules": {"promo_minutes": list(gzo.PROMO_MINUTES), "monetize_hours": gzo.MONETIZE_HOURS,
+                      "play_share_pct": settings["play_share_pct"],
                       "sale_dev_share_pct": round(gzo.SALE_DEV_SHARE * 100), "max_build_gb": gzo.MAX_BUILD_BYTES // 1024 ** 3,
                       "max_screenshots": gzo.MAX_SCREENSHOTS}}
 
@@ -4883,7 +4887,7 @@ async def originals_media(original_id: str, name: str):
     p = g.get("pending") or {}
     keys = [g.get("cover_key"), *(g.get("screenshot_keys") or []), p.get("cover_key"), *(p.get("screenshot_keys") or [])]
     key = next((k for k in keys if k and k.endswith("/" + name)), None)
-    url = generate_r2_presigned_download(key, expires_in=3600) if key else None
+    url = generate_r2_presigned_download(key, expires_in=3600, bucket=ORIGINALS_BUCKET) if key else None
     if not url:
         raise HTTPException(404, "Not found")
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=1800"})
@@ -4958,7 +4962,7 @@ async def originals_upload_url(original_id: str, data: OriginalUploadInput, user
         if data.kind == "screenshot" and len(g.get("screenshot_keys") or []) >= gzo.MAX_SCREENSHOTS:
             raise HTTPException(409, f"Up to {gzo.MAX_SCREENSHOTS} screenshots. Remove one first.")
         key, ctype = f"originals/{g['id']}/media/{uuid.uuid4().hex[:16]}.{ext}", data.content_type
-    url = generate_r2_presigned_upload(key, ctype, expires_in=6 * 3600)
+    url = generate_r2_presigned_upload(key, ctype, expires_in=6 * 3600, bucket=ORIGINALS_BUCKET)
     if not url:
         raise HTTPException(503, "Uploads aren't available right now. Try again later.")
     return {"upload_url": url, "key": key, "content_type": ctype}
@@ -4966,7 +4970,7 @@ async def originals_upload_url(original_id: str, data: OriginalUploadInput, user
 
 def _r2_size(key: str) -> int:
     r2 = init_r2_storage()
-    return int(r2.head_object(Bucket=R2_BUCKET_NAME, Key=key)["ContentLength"])
+    return int(r2.head_object(Bucket=ORIGINALS_BUCKET, Key=key)["ContentLength"])
 
 
 @api.post("/originals/{original_id}/files")
@@ -5009,10 +5013,10 @@ def _scan_build(key: str, exe: str, platform: str) -> dict:
     """Automatic checks on a build in R2: the zip's contents, its SHA-256 and (if VIRUSTOTAL_API_KEY is
     set) VirusTotal's verdict for that hash. Only the hash goes to VirusTotal, never the file."""
     r2 = init_r2_storage()
-    size = int(r2.head_object(Bucket=R2_BUCKET_NAME, Key=key)["ContentLength"])
+    size = int(r2.head_object(Bucket=ORIGINALS_BUCKET, Key=key)["ContentLength"])
 
     def fetch(a, b):
-        return r2.get_object(Bucket=R2_BUCKET_NAME, Key=key, Range=f"bytes={a}-{b}")["Body"].read()
+        return r2.get_object(Bucket=ORIGINALS_BUCKET, Key=key, Range=f"bytes={a}-{b}")["Body"].read()
 
     out = {"at": datetime.now(timezone.utc).isoformat(), "size": size}
     try:
@@ -5020,7 +5024,7 @@ def _scan_build(key: str, exe: str, platform: str) -> dict:
     except ValueError as e:
         out.update({"ok": False, "warnings": [str(e)]})
     h = hashlib.sha256()
-    body = r2.get_object(Bucket=R2_BUCKET_NAME, Key=key)["Body"]
+    body = r2.get_object(Bucket=ORIGINALS_BUCKET, Key=key)["Body"]
     for chunk in iter(lambda: body.read(8 << 20), b""):
         h.update(chunk)
     out["sha256"] = h.hexdigest()
@@ -5134,7 +5138,7 @@ def _download_to_r2(url: str, key: str) -> int:
         raise ValueError(f"The file is bigger than {gzo.MAX_BUILD_BYTES // 1024 ** 3} GB.")
     r.raw.decode_content = True
     stream = _ZipStream(r.raw, gzo.MAX_BUILD_BYTES)
-    init_r2_storage().upload_fileobj(stream, R2_BUCKET_NAME, key, ExtraArgs={"ContentType": "application/zip"})
+    init_r2_storage().upload_fileobj(stream, ORIGINALS_BUCKET, key, ExtraArgs={"ContentType": "application/zip"})
     return stream.size
 
 
@@ -5300,7 +5304,7 @@ async def originals_buy(original_id: str, user=Depends(current_user)):
     g = await db.originals.find_one({"id": original_id, "status": "approved"}, {"_id": 0})
     if not g:
         raise HTTPException(404, "Game not found")
-    price = float(g.get("price") or 0) if g.get("monetized") else 0.0
+    price = float(g.get("price") or 0)
     if price <= 0 or await _owns_original(g, user["id"]):
         return {"owned": True}
     if await spendable_credits(user["id"]) < price:
@@ -5361,15 +5365,24 @@ async def originals_promo_withdraw(original_id: str, data: OriginalAmountInput, 
     return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
 
 
+@api.post("/originals/{original_id}/price")
+async def originals_price(original_id: str, data: OriginalMonetizeInput, user=Depends(current_user)):
+    """Set the game's price in credits (0 = free). Allowed from day one; the developer gets 90% of each sale."""
+    g = await _my_original(original_id, user)
+    await db.originals.update_one({"id": g["id"]}, {"$set": {"price": round(data.price, 2)}})
+    return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
+
+
 @api.post("/originals/{original_id}/monetize")
-async def originals_monetize(original_id: str, data: OriginalMonetizeInput, user=Depends(current_user)):
+async def originals_monetize(original_id: str, user=Depends(current_user)):
+    """Turn on the play-time share (a small part of what players pay per hour). Unlocks after 100 hours of
+    play by other people."""
     g = await _my_original(original_id, user)
     if not gzo.can_monetize(g.get("play_seconds")):
         left = gzo.MONETIZE_HOURS - float(g.get("play_seconds") or 0) / 3600
-        raise HTTPException(409, f"Players need to play this game {left:.1f} more hours before it can earn.")
+        raise HTTPException(409, f"Players need to play this game {left:.1f} more hours before the play-time share unlocks.")
     await db.originals.update_one({"id": g["id"]}, {"$set": {
-        "monetized": True, "price": round(data.price, 2),
-        "monetized_at": g.get("monetized_at") or datetime.now(timezone.utc).isoformat()}})
+        "monetized": True, "monetized_at": g.get("monetized_at") or datetime.now(timezone.utc).isoformat()}})
     return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
 
 

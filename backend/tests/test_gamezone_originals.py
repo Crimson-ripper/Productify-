@@ -190,7 +190,7 @@ class _Base(unittest.TestCase):
         self._orig = (server.db, server.spawn, server.generate_r2_presigned_upload, server._r2_size)
         server.db = self.db
         server.spawn = lambda coro: coro.close()
-        server.generate_r2_presigned_upload = lambda key, ctype, expires_in=0: f"https://r2.example/{key}?sig"
+        server.generate_r2_presigned_upload = lambda key, ctype, expires_in=0, bucket="": f"https://r2.example/{key}?sig"
         server._r2_size = lambda key: 1234
         server.app.dependency_overrides[server.current_user] = lambda: self.user
         server.app.dependency_overrides[server.optional_user] = lambda: self.user
@@ -242,14 +242,18 @@ class StudioTests(_Base):
         self.db.originals.rows.append(_game())
         self.assertEqual(self.c.put("/api/originals/og-1", json={"title": "Mine now"}).status_code, 404)
 
-    def test_monetize_after_100_hours(self):
+    def test_price_any_time_share_after_100_hours(self):
         self.db.originals.rows.append(_game(play_seconds=50 * 3600))
         self.as_user("dev")
-        self.assertEqual(self.c.post("/api/originals/og-1/monetize", json={"price": 4}).status_code, 409)
+        self.assertEqual(self.c.post("/api/originals/og-1/price", json={"price": 4}).json()["game"]["price"], 4.0)  # day one
+        self.assertEqual(self.c.post("/api/originals/og-1/monetize").status_code, 409)  # play-time share: not yet
         self.db.originals.rows[0]["play_seconds"] = 100 * 3600
-        g = self.c.post("/api/originals/og-1/monetize", json={"price": 4}).json()["game"]
-        self.assertTrue(g["monetized"])
-        self.assertEqual(g["price"], 4.0)
+        self.assertTrue(self.c.post("/api/originals/og-1/monetize").json()["game"]["monetized"])
+
+    def test_default_share_is_a_tenth_of_a_percent(self):
+        self.assertEqual(gzo.DEFAULT_PLAY_SHARE, 0.001)
+        self.as_user("admin", role="admin")
+        self.assertEqual(self.c.get("/api/admin/originals").json()["settings"]["play_share_pct"], 0.1)
 
     def test_promo_deposit_and_withdraw(self):
         self.db.originals.rows.append(_game())
@@ -278,7 +282,7 @@ class PlayerTests(_Base):
         self.assertEqual(self.c.post("/api/originals/og-1/vote", json={"value": 1}).status_code, 403)
 
     def test_buy_paid_game_records_held_90_percent(self):
-        self.db.originals.rows.append(_game(monetized=True, price=4.0))
+        self.db.originals.rows.append(_game(price=4.0))  # not monetized: sales work from day one
         self.assertFalse(self.c.get("/api/originals/star-garden").json()["viewer"]["owned"])
         self.assertTrue(self.c.post("/api/originals/og-1/buy").json()["owned"])
         self.assertEqual(self.db.users.rows[1]["compute_credits"], 1.0)
@@ -324,7 +328,7 @@ class SessionTests(_Base):
         self.assertEqual(charged, 1.20)  # finish_instance returns the session's cost
         self.assertEqual(self.db.users.rows[1]["compute_credits"], round(5.0 - 0.90, 4))
         ledger = {r["type"]: r["amount"] for r in self.db.originals_ledger.rows}
-        self.assertEqual(ledger, {"promo_play": -0.3, "play_share": 0.045})
+        self.assertEqual(ledger, {"promo_play": -0.3, "play_share": 0.0009})  # 0.1% of the $0.90 the player paid
         self.assertEqual((self.db.originals.rows[0]["play_seconds"], self.db.originals.rows[0]["plays"]), (3600, 1))
 
     def test_developer_play_does_not_count(self):
