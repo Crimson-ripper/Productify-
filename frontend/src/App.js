@@ -51,6 +51,7 @@ import GameGuide from "@/pages/GameGuide";
 import Originals from "@/pages/Originals";
 import OriginalGame from "@/pages/OriginalGame";
 import OriginalsStudio from "@/pages/OriginalsStudio";
+import OriginalsReview from "@/pages/OriginalsReview";
 import NotFound from "@/pages/NotFound";
 import PrivacyPolicy from "@/pages/policies/PrivacyPolicy";
 import Terms from "@/pages/policies/Terms";
@@ -81,6 +82,7 @@ const playRoutes = (
     <Route path="/games/:slug" element={<GameGuide />} />
     <Route path="/originals" element={<Originals />} />
     <Route path="/originals/studio" element={<ProtectedRoute><OriginalsStudio /></ProtectedRoute>} />
+    <Route path="/originals/review" element={<ProtectedRoute><OriginalsReview /></ProtectedRoute>} />
     <Route path="/originals/:slug" element={<OriginalGame />} />
     <Route path="/gamezone/select-host/:gameId" element={<ProtectedRoute><GameHostSelect /></ProtectedRoute>} />
     <Route path="/gamezone/session/:id" element={<ProtectedRoute><GameSession /></ProtectedRoute>} />

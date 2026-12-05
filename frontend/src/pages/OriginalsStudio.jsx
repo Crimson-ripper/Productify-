@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Upload, Trash2, Send, Gift, Coins, ShieldCheck, Link2, Github, RefreshCw } from "lucide-react";
+import { Upload, Trash2, Send, Gift, Coins, Link2, Github, RefreshCw } from "lucide-react";
 import SEO from "@/components/SEO";
 import { API, api, money, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -16,7 +16,7 @@ const STATUS = {
   rejected: "Changes needed",
   removed: "Removed by Productify",
 };
-const gb = (n) => `${(n / 1024 ** 3).toFixed(2)} GB`;
+export const gb = (n) => `${(n / 1024 ** 3).toFixed(2)} GB`;
 const settingsShare = (rules) => `${rules.play_share_pct ?? 0.1}%`;
 
 function putFile(url, file, contentType, onProgress) {
@@ -303,10 +303,10 @@ function FileUpload({ game, kind, label, accept, needsExe, onDone }) {
   );
 }
 
-const DEFAULT_REQ = { gpu_tier: "rtx3060", vram_gb: 8, ram_gb: 16, cpu_cores: 4, disk_gb: 20 };
+export const DEFAULT_REQ = { gpu_tier: "rtx3060", vram_gb: 8, ram_gb: 16, cpu_cores: 4, disk_gb: 20 };
 
 // Minimum system fields: GPU class, VRAM, RAM, CPU cores, disk (used by the developer and the reviewer).
-function ReqFields({ value, onChange, tiers, maxDisk }) {
+export function ReqFields({ value, onChange, tiers, maxDisk }) {
   const v = { ...DEFAULT_REQ, ...(value || {}) };
   const set = (k) => (e) => onChange({ ...v, [k]: k === "gpu_tier" ? e.target.value : Number(e.target.value) });
   return (
@@ -324,7 +324,7 @@ function ReqFields({ value, onChange, tiers, maxDisk }) {
   );
 }
 
-function ScanResult({ scan }) {
+export function ScanResult({ scan }) {
   if (!scan) return <span className="gzo-muted">Checks run when you submit.</span>;
   return (
     <div className={`gzo-scan ${scan.ok ? "ok" : "bad"}`}>
@@ -626,81 +626,6 @@ function Earnings() {
   );
 }
 
-function ReviewItemReq({ g, tiers, value, onChange }) {
-  return (
-    <div className="gzo-review-req">
-      <div className="gzo-muted">Developer asks for: {g.requirements ? `${(tiers.find((t) => t.id === g.requirements.gpu_tier) || {}).label || g.requirements.gpu_tier}, ${g.requirements.vram_gb} GB VRAM, ${g.requirements.ram_gb} GB RAM, ${g.requirements.cpu_cores} cores, ${g.requirements.disk_gb} GB disk` : "nothing yet"}</div>
-      <div className="gzo-muted">Approve for (after testing it in Admin → Gamezone test codes):</div>
-      <ReqFields value={value} onChange={onChange} tiers={tiers} />
-    </div>
-  );
-}
-
-function ReviewQueue() {
-  const [status, setStatus] = useState("pending_review");
-  const [data, setData] = useState(null);
-  const [reqs, setReqs] = useState({});
-  const tiers = [
-    { id: "rtx3060", label: "RTX 3060 class" }, { id: "rtx3070", label: "RTX 3070 / RTX 4060 Ti class" },
-    { id: "rtx3080", label: "RTX 3080 / RTX 4070 class" }, { id: "rtx4080", label: "RTX 4080 class" }, { id: "rtx4090", label: "RTX 4090 class" },
-  ];
-  const load = useCallback(() => api.get("/admin/originals", { params: { status } }).then((r) => setData(r.data), () => setData({ games: [] })), [status]);
-  useEffect(() => { load(); }, [load]);
-  const review = async (g, action) => {
-    const notes = action === "approve" ? "" : window.prompt("Note for the developer (why, what to change):") || "";
-    try {
-      await api.post(`/admin/originals/${g.id}/review`, { action, notes, ...(action === "approve" ? { machine_req: reqs[g.id] || g.requirements || g.machine_req } : {}) });
-      toast.success(`${g.title}: ${{ approve: "approved", reject: "sent back for changes", remove: "removed" }[action]}`);
-      load();
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Review failed"));
-    }
-  };
-  const share = async () => {
-    const v = window.prompt("Developers' share of play time players pay for (%):", data?.settings?.play_share_pct ?? 5);
-    if (v == null) return;
-    try {
-      await api.put("/admin/originals/settings", { play_share_pct: Number(v) });
-      load();
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Couldn't save"));
-    }
-  };
-  return (
-    <section className="gzg-box gzo-review">
-      <h2><ShieldCheck size={18} /> Review queue (admin)</h2>
-      <div className="gzo-row">
-        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
-          {["pending_review", "approved", "rejected", "removed", "draft", "all"].map((s) => <option key={s} value={s}>{STATUS[s] || "All"}</option>)}
-        </select>
-        <button className="secondary-button" onClick={share}>Play-time share: {data?.settings?.play_share_pct ?? "…"}%</button>
-      </div>
-      {data?.games?.length === 0 && <p className="gzo-muted">Nothing here.</p>}
-      {data?.games?.map((g) => (
-        <div key={g.id} className="gzo-review-item">
-          <div className="gzo-build-head">
-            <b><Link to={`/originals/${g.slug}`}>{g.title}</Link></b>
-            <span>by {g.developer_name} · {g.is_update ? "Update of a live game" : STATUS[g.status]}{g.reports ? ` · ${g.reports} report${g.reports === 1 ? "" : "s"}` : ""}</span>
-          </div>
-          {Object.entries(g.builds || {}).map(([p, b]) => (
-            <div key={p}><b>{p}</b> · {b.exe} · {gb(b.size)} <ScanResult scan={b.scan} /></div>
-          ))}
-          {(g.status !== "approved" || g.is_update) && (
-            <ReviewItemReq g={g} tiers={tiers} value={reqs[g.id] || g.requirements || g.machine_req}
-                           onChange={(v) => setReqs((r) => ({ ...r, [g.id]: v }))} />
-          )}
-          <div className="gzo-row">
-            {(g.status !== "approved" || g.is_update) && <button className="primary-button" onClick={() => review(g, "approve")}>{g.is_update ? "Approve update" : "Approve"}</button>}
-            {(g.status === "pending_review" || g.is_update) && <button className="secondary-button" onClick={() => review(g, "reject")}>Ask for changes</button>}
-            {g.status !== "removed" && <button className="secondary-button" onClick={() => review(g, "remove")}>Remove</button>}
-            <button className="secondary-button" onClick={() => api.post(`/admin/originals/${g.id}/scan`).then(() => toast.success("Checking again; reload in a minute."))}>Run checks again</button>
-          </div>
-        </div>
-      ))}
-    </section>
-  );
-}
-
 export default function OriginalsStudio() {
   const { user } = useAuth();
   const [data, setData] = useState(null);
@@ -727,7 +652,9 @@ export default function OriginalsStudio() {
           <p>Upload a Windows or Linux build, add a cover and screenshots, and submit it. We check every game before it goes live.</p>
         </section>
 
-        {isAdmin && <ReviewQueue />}
+        {isAdmin && (
+          <p className="gzo-update">You're an admin: review uploaded games, test them and publish them on <Link to="/originals/review">Review Originals</Link>.</p>
+        )}
 
         {!data && <p className="gzo-muted">Loading…</p>}
         {data?.rules && (

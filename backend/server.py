@@ -4032,7 +4032,7 @@ async def finish_instance(inst: dict, total_sec: int, accum_cost: float, now_iso
         except Exception as e:
             logger.warning(f"Could not destroy pod on host: {e}")
     charge = final_cost
-    if inst.get("original_id") and not inst.get("test_machine"):  # Originals: promo minutes and the developer's share
+    if inst.get("original_id") and not inst.get("test_machine") and not inst.get("original_review"):  # Originals: promo, share
         try:
             charge = await originals_settle(inst, total_sec, final_cost)
         except Exception as e:
@@ -4505,6 +4505,8 @@ async def gamezone_play_worker(session_id: str):
             if inst.get("original_id"):  # unpack the game before billing starts
                 await _log(session_id, f"Machine ready. Downloading {inst.get('original_title') or 'the game'} onto it.")
                 g = await db.originals.find_one({"id": inst["original_id"]}, {"_id": 0}) or {}
+                if inst.get("original_review"):  # admin test: the build in review (or the waiting update)
+                    g = gzo.with_pending(g)
                 build = (g.get("builds") or {}).get(inst.get("original_platform")) or {}
                 url = generate_r2_presigned_download(build["key"], expires_in=7200, bucket=ORIGINALS_BUCKET) if build.get("key") else None
                 try:
@@ -4756,6 +4758,8 @@ class OriginalReviewInput(BaseModel):
     notes: str = Field("", max_length=1000)
     # The minimum system the admin approves after testing (default: what the developer asked for).
     machine_req: Optional[dict] = None
+    # 2026-12-05: what the admin checked in a test session; publishing needs every item.
+    checklist: Optional[dict] = None
 
 
 class OriginalDepsInput(BaseModel):
@@ -5555,6 +5559,15 @@ async def admin_originals_review(original_id: str, data: OriginalReviewInput, us
     if not g:
         raise HTTPException(404, "Game not found")
     now_iso = datetime.now(timezone.utc).isoformat()
+    if data.action == "approve":
+        ticked = {k for k, v in (data.checklist or {}).items() if v is True}
+        missing = [label for k, label in REVIEW_CHECKS.items() if k not in ticked]
+        if missing:
+            raise HTTPException(400, "Test it first. Not checked yet: " + "; ".join(missing))
+        await db.originals.update_one({"id": original_id}, {"$set": {"checklist": {k: True for k in REVIEW_CHECKS}}})
+    entry = {"action": data.action, "by": user.get("email") or user["id"], "at": now_iso, "notes": data.notes.strip()[:500]}
+    await db.originals.update_one({"id": original_id}, {"$set": {
+        "review_history": ((g.get("review_history") or []) + [entry])[-30:]}})
     if g.get("status") == "approved" and g.get("pending") and data.action != "remove":
         fields = {"review_notes": data.notes.strip(), "reviewed_by": user["id"], "reviewed_at": now_iso}
         if data.action == "approve":  # the update goes live
@@ -5582,6 +5595,90 @@ async def admin_originals_review(original_id: str, data: OriginalReviewInput, us
     return {"ok": True, "status": status}
 
 
+REVIEW_CHECKS = {
+    "starts": "The game starts on a Gamezone machine",
+    "controls": "Keyboard, mouse and controller input work",
+    "dependencies": "Nothing missing (dependencies installed)",
+    "minimum": "Runs well on the approved minimum system",
+    "content": "No harmful, illegal or someone else's content",
+}
+
+
+@api.get("/admin/originals/{original_id}/builds/{platform}/download")
+async def admin_originals_download(original_id: str, platform: str, user=Depends(current_user)):
+    """A short-lived link to the newest build (including an update waiting for review)."""
+    require_admin(user)
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0})
+    build = ((gzo.with_pending(g).get("builds") or {}).get(platform) or {}) if g else {}
+    url = generate_r2_presigned_download(build["key"], expires_in=3600, bucket=ORIGINALS_BUCKET) if build.get("key") else None
+    if not url:
+        raise HTTPException(404, "No build for that platform.")
+    return {"url": url, "size": build.get("size"), "exe": build.get("exe")}
+
+
+async def _admin_set(g: dict, field: str, value):
+    """An admin's fix during review: saved on the waiting update if there is one, else on the game, and the
+    game keeps its status (it isn't sent back to draft like a developer's change)."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if g.get("status") == "approved" and g.get("pending") is not None and g.get("pending") != {}:
+        await db.originals.update_one({"id": g["id"]}, {"$set": {f"pending.{gzo.pending_key(field)}": value, "updated_at": now_iso}})
+    else:
+        await db.originals.update_one({"id": g["id"]}, {"$set": {field: value, "updated_at": now_iso}})
+
+
+@api.put("/admin/originals/{original_id}/dependencies")
+async def admin_originals_dependencies(original_id: str, data: OriginalDepsInput, user=Depends(current_user)):
+    require_admin(user)
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0})
+    if not g:
+        raise HTTPException(404, "Game not found")
+    try:
+        deps = {"windows": gzo.clean_deps("windows", data.windows), "linux": gzo.clean_deps("linux", data.linux)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    await _admin_set(g, "dependencies", deps)
+    return {"game": await _admin_view(original_id)}
+
+
+@api.put("/admin/originals/{original_id}/machine-req")
+async def admin_originals_machine_req(original_id: str, data: OriginalRequirementsInput, user=Depends(current_user)):
+    """The approved minimum system (players only see machines that meet it)."""
+    require_admin(user)
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0})
+    if not g:
+        raise HTTPException(404, "Game not found")
+    try:
+        req = gzo.clean_requirements(data.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    await db.originals.update_one({"id": g["id"]}, {"$set": {"machine_req": req}})
+    return {"game": await _admin_view(original_id)}
+
+
+async def _admin_view(original_id: str) -> dict:
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0}) or {}
+    view = _original_owner_view(g)
+    view.update({"developer_id": g.get("developer_id"), "reports": int(g.get("reports") or 0),
+                 "is_update": g.get("status") == "approved" and g.get("update_status") == "pending_review",
+                 "live_builds": {p: {k: b.get(k) for k in ("exe", "size", "scan")} for p, b in (g.get("builds") or {}).items() if b},
+                 "checklist": g.get("checklist") or {}, "review_history": (g.get("review_history") or [])[-10:]})
+    return view
+
+
+@api.get("/admin/originals/{original_id}")
+async def admin_originals_one(original_id: str, user=Depends(current_user)):
+    require_admin(user)
+    if not await db.originals.find_one({"id": original_id}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "Game not found")
+    tests = await db.instances.find({"original_id": original_id, "original_review": True}, {"_id": 0}).sort("created_at", -1).to_list(20)
+    codes = await db.instances.find({"original_id": original_id, "test_machine": True}, {"_id": 0}).sort("created_at", -1).to_list(20)
+    sessions = [{k: i.get(k) for k in ("id", "status", "join_code", "gpu", "location", "created_at", "end_reason", "setup_detail", "test_machine")}
+                for i in tests + codes]
+    return {"game": await _admin_view(original_id), "sessions": sessions, "checks": REVIEW_CHECKS,
+            "rules": {"win_deps": gzo.WIN_DEPS, "linux_deps": gzo.LINUX_DEPS,
+                      "gpu_tiers": [{"id": k, "label": label} for k, _, label in gzo.GPU_TIERS], "max_disk_gb": gzo.MAX_DISK_GB}}
+
+
 @api.post("/admin/originals/{original_id}/scan")
 async def admin_originals_rescan(original_id: str, user=Depends(current_user)):
     require_admin(user)
@@ -5599,9 +5696,20 @@ async def admin_originals_settings(data: OriginalSettingsInput, user=Depends(cur
 async def originals_start(original_id: str, user: dict, hourly_price: float) -> dict:
     """Checks before a player starts an Original, and the session's fields: which build, and the free
     promo minutes (set aside from the developer's deposit now). Raises HTTPException if they can't play."""
-    g = await db.originals.find_one({"id": original_id, "status": "approved"}, {"_id": 0})
-    if not g:
+    is_admin = user.get("role") in ["admin", "sub-admin"]
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0})
+    review = bool(g) and is_admin and (g.get("status") in ("draft", "pending_review", "rejected") or bool(g.get("pending")))
+    if not g or (g.get("status") != "approved" and not review):
         raise HTTPException(404, "That game isn't available.")
+    if review:  # an admin testing what's in review: the newest build, no promo, no purchase needed
+        latest = gzo.with_pending(g)
+        platform = next((p for p in ("linux", "windows") if (latest.get("builds") or {}).get(p)), None)
+        if not platform:
+            raise HTTPException(409, "That game has no build to test yet.")
+        if await spendable_credits(user["id"]) < MIN_CREDITS_TO_START:
+            raise HTTPException(402, f"You need at least ${MIN_CREDITS_TO_START:.2f} of credits to start a test session.")
+        return {"original_id": g["id"], "original_title": g["title"], "original_platform": platform,
+                "original_developer_id": g["developer_id"], "promo_reserved": 0.0, "promo_only": False, "original_review": True}
     platform = next((p for p in ("linux", "windows") if (g.get("builds") or {}).get(p)), None)
     if not platform:
         raise HTTPException(409, "That game has no build to play yet.")

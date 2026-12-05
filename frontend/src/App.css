@@ -2332,3 +2332,21 @@ header.topbar,.footer-grid{border:0!important}
 .nb-services-menu b{font-size:14px}
 .nb-services-menu small{color:#8f918d;font-size:12.5px;font-weight:500}
 .nb-drawer-label{display:block;padding:4px 0;color:#8f918d;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+/* Review Originals (/originals/review, admins) */
+.gzr-layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:14px;align-items:start}
+.gzr-list-col{display:grid;gap:6px}
+.gzr-item{display:grid;gap:4px;padding:14px;border:0;background:var(--gzg-card);color:var(--gzg-fg);text-align:left;cursor:pointer}
+.gzr-item span{color:var(--gzg-fg2);font-size:13px}
+.gzr-item.on{box-shadow:inset 4px 0 0 var(--lime);background:#24262b}
+.gzr-detail{display:grid;gap:12px}
+.gzr-head{display:flex;gap:16px;align-items:flex-start}
+.gzr-head img{width:220px;aspect-ratio:16/9;object-fit:cover}
+.gzr-head h2{margin:0 0 6px}
+.gzr-two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.gzr-table{width:100%;margin-top:14px;border-collapse:collapse;font-size:14px}
+.gzr-table th,.gzr-table td{padding:7px 6px;border-top:1px solid #2b2e34;text-align:left}
+.gzr-code{font-family:monospace;letter-spacing:1px;color:var(--lime)}
+.gzr-list{display:block;white-space:pre-wrap;max-height:200px;overflow:auto;font-size:12px}
+.gzr-check{display:flex;margin:6px 0;font-size:16px}
+@media (max-width:900px){.gzr-layout,.gzr-two{grid-template-columns:1fr}.gzr-head{flex-direction:column}}
+.gzr-detail h2{display:flex;align-items:center;gap:8px}

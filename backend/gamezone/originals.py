@@ -253,11 +253,19 @@ def prepare_script(download_url: str, platform: str, exe_path: str, deps=()) -> 
                          f"timeout 1800 /usr/local/bin/umu-run winetricks -q {' '.join(deps)} >/tmp/gz-deps.log 2>&1) || "
                          '{ echo "Installing the game\'s dependencies failed:"; tail -5 /tmp/gz-deps.log; exit 1; }')
     elif deps:
-        lines.append("DEBIAN_FRONTEND=noninteractive timeout 900 apt-get -o DPkg::Lock::Timeout=300 install -y -qq "
-                     f"{' '.join(deps)} >/tmp/gz-deps.log 2>&1 || "
-                     '{ apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '
-                     f"{' '.join(deps)} >/tmp/gz-deps.log 2>&1; }} || "
-                     '{ echo "Installing the game\'s dependencies failed:"; tail -5 /tmp/gz-deps.log; exit 1; }')
+        # Only what's missing; fresh VMs often run unattended-upgrades, which holds the dpkg lock (2026-12-05
+        # Vast test), so stop it and wait for the lock on every attempt.
+        lines += [
+            f"MISSING=$(for p in {' '.join(deps)}; do dpkg -s $p >/dev/null 2>&1 || echo $p; done)",
+            'if [ -n "$MISSING" ]; then',
+            "  systemctl stop unattended-upgrades apt-daily.service apt-daily-upgrade.service 2>/dev/null || true",
+            "  export DEBIAN_FRONTEND=noninteractive",
+            "  timeout 1200 apt-get -o DPkg::Lock::Timeout=600 install -y -qq $MISSING >/tmp/gz-deps.log 2>&1 || "
+            "{ timeout 600 apt-get -o DPkg::Lock::Timeout=600 update -qq >/dev/null 2>&1; "
+            "timeout 1200 apt-get -o DPkg::Lock::Timeout=600 install -y -qq $MISSING >/tmp/gz-deps.log 2>&1; } || "
+            "{ echo 'Installing the dependencies failed:'; tail -5 /tmp/gz-deps.log; exit 1; }",
+            "fi",
+        ]
     lines.append("echo GZ_ORIGINAL_READY")
     return "\n".join(lines) + "\n"
 

@@ -127,6 +127,9 @@ def _game(**kw):
     return g
 
 
+ALL_CHECKED = {k: True for k in server.REVIEW_CHECKS}
+
+
 def _zip(files: dict) -> io.BytesIO:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
@@ -223,9 +226,9 @@ class StudioTests(_Base):
         self.c.put(f"/api/originals/{g['id']}/requirements", json={"gpu_tier": "rtx3070", "vram_gb": 8, "ram_gb": 16, "cpu_cores": 6, "disk_gb": 12})
         self.assertEqual(self.c.post(f"/api/originals/{g['id']}/submit").json()["game"]["status"], "pending_review")
         self.assertEqual(self.c.get("/api/originals").json()["games"], [])  # not public before approval
-        self.assertEqual(self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve"}).status_code, 403)
+        self.assertEqual(self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve", "checklist": ALL_CHECKED}).status_code, 403)
         self.as_user("admin", role="admin")  # after a test session, the admin approves a higher minimum
-        self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve", "machine_req": {
+        self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve", "checklist": ALL_CHECKED, "machine_req": {
             "gpu_tier": "rtx3080", "vram_gb": 10, "ram_gb": 32, "cpu_cores": 8, "disk_gb": 12}})
         live = self.c.get("/api/originals").json()["games"]
         self.assertEqual([x["slug"] for x in live], ["star-garden"])
@@ -241,7 +244,7 @@ class StudioTests(_Base):
         self.as_user("admin", role="admin")
         queue = self.c.get("/api/admin/originals").json()["games"]
         self.assertTrue(queue[0]["is_update"])
-        self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve"})
+        self.c.post(f"/api/admin/originals/{g['id']}/review", json={"action": "approve", "checklist": ALL_CHECKED})
         live = self.c.get("/api/originals").json()["games"]
         self.assertEqual(live[0]["description"], "Now with comets and more stars.")
         self.assertIsNone(self.db.originals.rows[0]["pending"])
@@ -516,7 +519,8 @@ class DependencyTests(_Base):
         win = gzo.prepare_script("https://x/b.zip", "windows", "G/g.exe", ["vcrun2022", "dotnet48"])
         self.assertIn("umu-run winetricks -q dotnet48 vcrun2022", win)
         lin = gzo.prepare_script("https://x/b.zip", "linux", "G/run.sh", ["libsdl2-2.0-0"])
-        self.assertIn("apt-get -o DPkg::Lock::Timeout=300 install -y -qq libsdl2-2.0-0", lin)
+        self.assertIn("for p in libsdl2-2.0-0; do dpkg -s", lin)
+        self.assertIn("systemctl stop unattended-upgrades", lin)
         with self.assertRaises(ValueError):
             gzo.prepare_script("https://x/b.zip", "linux", "G/run.sh", ["vcrun2022"])
 
@@ -563,6 +567,60 @@ class MultipartTests(_Base):
         self.assertEqual(self.calls[-1], ("complete", [1, 2]))
         bad = self.c.post("/api/originals/og-1/upload/parts", json={"key": "originals/og-9/builds/x.zip", "upload_id": "u", "numbers": [1]})
         self.assertEqual(bad.status_code, 400)
+
+
+class AdminReviewTests(_Base):
+    def setUp(self):
+        super().setUp()
+        self.as_user("admin", role="admin")
+        self.db.originals.rows.append(_game(status="pending_review", requirements={"gpu_tier": "rtx3060", "vram_gb": 8, "ram_gb": 16, "cpu_cores": 4, "disk_gb": 10}))
+        self._dl = server.generate_r2_presigned_download
+        server.generate_r2_presigned_download = lambda key, expires_in=0, bucket="": f"https://r2.example/{bucket}/{key}"
+
+    def tearDown(self):
+        server.generate_r2_presigned_download = self._dl
+        super().tearDown()
+
+    def test_publish_needs_every_check(self):
+        half = {"starts": True, "controls": True}
+        r = self.c.post("/api/admin/originals/og-1/review", json={"action": "approve", "checklist": half})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("No harmful", r.json()["detail"])
+        self.assertEqual(self.db.originals.rows[0]["status"], "pending_review")
+        self.c.post("/api/admin/originals/og-1/review", json={"action": "approve", "checklist": ALL_CHECKED})
+        g = self.db.originals.rows[0]
+        self.assertEqual(g["status"], "approved")
+        self.assertEqual([h["action"] for h in g["review_history"]], ["approve"])  # the blocked try isn't recorded
+
+    def test_admin_fixes_keep_the_game_in_review(self):
+        g = self.c.put("/api/admin/originals/og-1/dependencies", json={"windows": ["vcrun2022", "d3dx9"]}).json()["game"]
+        self.assertEqual(g["dependencies"]["windows"], ["d3dx9", "vcrun2022"])
+        self.assertEqual(g["status"], "pending_review")
+        g = self.c.put("/api/admin/originals/og-1/machine-req", json={"gpu_tier": "rtx3070", "vram_gb": 8, "ram_gb": 16, "cpu_cores": 6, "disk_gb": 10}).json()["game"]
+        self.assertEqual(g["machine_req"]["gpu_tier"], "rtx3070")
+        self.as_user("p1")
+        self.assertEqual(self.c.put("/api/admin/originals/og-1/dependencies", json={"windows": []}).status_code, 403)
+
+    def test_download_and_detail(self):
+        r = self.c.get("/api/admin/originals/og-1/builds/windows/download").json()
+        self.assertIn("originals/og-1/builds/windows-a.zip", r["url"])
+        d = self.c.get("/api/admin/originals/og-1").json()
+        self.assertEqual(sorted(d["checks"]), sorted(server.REVIEW_CHECKS))
+        self.assertIn("vcrun2022", d["rules"]["win_deps"])
+
+    def test_admin_can_test_a_game_in_review_without_counting_play(self):
+        self.db.users.rows.append({"id": "admin", "compute_credits": 5.0})
+        s = asyncio.run(server.originals_start("og-1", {"id": "admin", "role": "admin"}, 1.0))
+        self.assertTrue(s["original_review"])
+        with self.assertRaises(server.HTTPException):  # players can't
+            asyncio.run(server.originals_start("og-1", {"id": "p1", "role": "buyer"}, 1.0))
+        inst = {"id": "gs-9", "kind": "game", "provider": "node", "status": "running", "user_id": "admin",
+                "original_id": "og-1", "original_review": True, "hourly_price": 1.0}
+        self.db.instances.rows.append(dict(inst))
+        asyncio.run(server.finish_instance(inst, 3600, 1.0, "2026-12-05T00:00:00+00:00", reason="t", destroy=False))
+        self.assertEqual(self.db.originals.rows[0]["play_seconds"], 0)
+        self.assertEqual(self.db.originals_ledger.rows, [])
+        self.assertEqual(self.db.users.rows[-1]["compute_credits"], 4.0)  # the admin pays for the machine
 
 
 class RequirementTests(unittest.TestCase):
