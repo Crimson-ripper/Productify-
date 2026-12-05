@@ -229,8 +229,8 @@ def prepare_script(download_url: str, platform: str, exe_path: str, deps=()) -> 
         "PY\n"
         ")",
         'if [ "$ADDED" = APP_ADDED ]; then chown player:player /home/player/.config/sunshine/apps.json; '
-        "(systemctl restart gamezone-kiosk 2>/dev/null || pkill -x sunshine); "
-        "for i in $(seq 1 45); do pgrep -x sunshine >/dev/null && break; sleep 2; done; sleep 5; fi",
+        "(systemctl restart gamezone-kiosk 2>/dev/null || systemctl restart display-manager); "  # E2E: kiosk unit; Vast: autologin session
+        "for i in $(seq 1 60); do pgrep -x sunshine >/dev/null && break; sleep 2; done; sleep 5; fi",
     ]
     if platform == "windows":
         lines += [
