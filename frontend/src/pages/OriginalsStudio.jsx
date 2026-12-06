@@ -626,6 +626,50 @@ function Earnings() {
   );
 }
 
+// How publishing works + developer FAQ, in the play site home's style (2026-12-06).
+function StudioGuide({ rules }) {
+  const r = rules || {};
+  const dev = r.sale_dev_share_pct ?? 90;
+  const hours = r.monetize_hours ?? 100;
+  const share = settingsShare(r);
+  const promo = (r.promo_minutes || [15, 20, 30]).join(", ");
+  const maxGb = r.max_build_gb ?? 50;
+  const steps = [
+    ["Create your game", "Add a title, description, cover and screenshots."],
+    ["Upload a build", `A .zip of the game folder for Windows or Linux (or both), up to ${maxGb} GB. Or paste a link, or connect a public GitHub release.`],
+    ["Dependencies", "Tick what the game needs (Visual C++, DirectX, .NET, Linux libraries). We install it on the machine before play starts."],
+    ["Minimum system", "Pick the GPU class, VRAM, RAM, cores and disk the game needs. Players only see machines that meet it."],
+    ["Submit for review", "We test it on a real Gamezone machine: it starts, controls work, nothing is missing, it runs on the minimum system, and the content is allowed."],
+    ["Live", "Once approved it appears on Originals. Updates you send later are tested too; players keep the current version until the update is approved."],
+    ["Earn", `Paid games: you get ${dev}% of each sale from day one. After ${hours} hours of play by others, turn on a ${share} share of what players pay while playing. Promo minutes (${promo}) bring in new players.`],
+  ];
+  const faq = [
+    ["How big can my game be?", `Up to ${maxGb} GB per platform. Big files upload in parts and resume if your connection drops.`],
+    ["Windows or Linux?", "Either or both. Windows games run through Proton on our Linux machines, like on a Steam Deck. If a Windows game needs something extra, tick it under Dependencies."],
+    ["Can I publish from GitHub?", "Yes. Connect a public GitHub release and we fetch the newest .zip. A webhook can fetch each new release for you; it still goes through review before players get it."],
+    ["How long does review take?", "We test every game by hand on a real machine, so it can take a few days during the pilot. If something's missing, we may add a dependency or adjust the minimum system and tell you."],
+    ["How do I get paid?", `Sales and play-time share are recorded in your earnings below. Payouts are on hold while we finish our payment and legal review; nothing you earn is lost meanwhile.`],
+    ["What are promo minutes?", `You add credits to a game's promo balance and choose ${promo} free minutes per new player. Each player gets them once per game; you can take unused credits back.`],
+    ["What can't I upload?", "Malware, illegal content, or games and assets you don't have the rights to. Every upload is checked before it goes live, and reported games are reviewed again."],
+  ];
+  return (
+    <>
+      <section className="gzg-box gzo-guide" aria-labelledby="gzo-how-title">
+        <h2 id="gzo-how-title">How publishing works</h2>
+        <ol className="gzo-steps">
+          {steps.map(([t, d], i) => <li key={t}><span className="gzo-step-n">{i + 1}</span><b>{t}</b><p>{d}</p></li>)}
+        </ol>
+      </section>
+      <section className="gzg-box gzo-guide" aria-labelledby="gzo-faq-title">
+        <h2 id="gzo-faq-title">Developer FAQ</h2>
+        <div className="lp-faq">
+          {faq.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
+        </div>
+      </section>
+    </>
+  );
+}
+
 export default function OriginalsStudio() {
   const { user } = useAuth();
   const [data, setData] = useState(null);
@@ -657,6 +701,7 @@ export default function OriginalsStudio() {
         )}
 
         {!data && <p className="gzo-muted">Loading…</p>}
+        {data && !data.games?.length && <StudioGuide rules={data.rules} />}  {/* first visit: the guide comes first */}
         {data?.rules && (
           <>
             {creating ? (
@@ -683,6 +728,7 @@ export default function OriginalsStudio() {
             <Earnings />
           </>
         )}
+        {data?.games?.length > 0 && <StudioGuide rules={data.rules} />}
       </div></div>
     </>
   );

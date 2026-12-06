@@ -42,7 +42,7 @@ export default function Originals() {
           <h1>Originals</h1>
           <p>
             Indie games uploaded by the people who made them. Press Play and the game opens on a cloud GPU near you,
-            streamed to your PC through PG Connect. Some come with free minutes from their developer.
+            streamed to your PC through Arcadia. Some come with free minutes from their developer.
           </p>
           <Link to="/originals/studio" className="primary-button gzo-cta"><Upload size={15} /> Upload your game</Link>
         </section>

@@ -128,7 +128,7 @@ export default function OriginalGame() {
               {paid && !viewer.owned && !viewer.is_developer && <button className="secondary-button gzo-buy" onClick={buy} disabled={busy}>Buy for {money(g.price)}</button>}
             </div>
             <p className="gzg-status-note">
-              The game opens on a cloud GPU near you and streams to your Windows PC through PG Connect. Play time is billed per minute
+              The game opens on a cloud GPU near you and streams to your Windows PC through Arcadia. Play time is billed per minute
               from your credits at the machine's price{freeMinutes ? ", after the free minutes" : ""}. The machine is deleted after
               your session, so saves are kept only if the game saves online.
             </p>

@@ -35,7 +35,7 @@ export const GAME_GUIDES = [
     stores: [steam(2325290)], image: steamImg(2325290, "Sky: Children of the Light"),
     about: "A calm flying adventure across a kingdom of clouds, played with friends and strangers you meet along the way.",
     ourTest: "Played on an NVIDIA T4 in our Delhi pilot at 1080p and 60 FPS, with no dropped frames during the session.",
-    tips: ["Choose 1080p 60 FPS in PG Connect; it is the smoothest setting we measured.", "Sign in to Steam inside the session; your progress is saved to your Sky account."],
+    tips: ["Choose 1080p 60 FPS in Arcadia; it is the smoothest setting we measured.", "Sign in to Steam inside the session; your progress is saved to your Sky account."],
   },
   {
     slug: "the-witcher-3-wild-hunt", title: "The Witcher 3: Wild Hunt", publisher: "CD PROJEKT RED",

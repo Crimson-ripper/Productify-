@@ -45,7 +45,7 @@ function TestPanel({ game, sessions, onChanged }) {
         </div>
         <form onSubmit={makeCode}>
           <h4><Server size={15} /> On our machine (test code)</h4>
-          <p className="gzo-muted">An E2E or other machine we run with the Gamezone image. The game opens directly in PG Connect.</p>
+          <p className="gzo-muted">An E2E or other machine we run with the Gamezone image. The game opens directly in Arcadia.</p>
           <div className="gzo-form-row">
             <input required value={form.host} onChange={set("host")} placeholder="Public IP, e.g. 164.52.192.64" maxLength={15} aria-label="Machine IP" />
             <input value={form.gpu} onChange={set("gpu")} placeholder="GPU, e.g. NVIDIA L4" maxLength={40} aria-label="GPU" />

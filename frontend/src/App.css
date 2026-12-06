@@ -2350,3 +2350,20 @@ header.topbar,.footer-grid{border:0!important}
 .gzr-check{display:flex;margin:6px 0;font-size:16px}
 @media (max-width:900px){.gzr-layout,.gzr-two{grid-template-columns:1fr}.gzr-head{flex-direction:column}}
 .gzr-detail h2{display:flex;align-items:center;gap:8px}
+/* Play site home (2026-12-06, from the gamezone-brand preview): brand line, requirement note, local prices, how it works + FAQ */
+.lp-hero .gz-brand{grid-column:1;margin:0 0 18px;font:800 clamp(18px,1.6vw,24px)/1 "Archivo",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--lime)}
+.lp-hero .gz-req{grid-column:1;margin:18px 0 0!important;font-size:14px!important;color:var(--x-fg2)!important}
+.gz-anchor{scroll-margin-top:90px}
+.gz-machine-price .gz-usd{display:block;text-align:right;font-weight:500}
+.gz-info h2{margin-bottom:32px!important}
+.gz-info .lp-faq summary{cursor:pointer;font-weight:700;font-size:18px;color:var(--x-fg)}
+.gz-info .lp-faq details{border-color:#2e3034}
+/* Originals studio: how publishing works + developer FAQ (2026-12-06) */
+.gzo-guide{margin:12px 0}
+.gzo-steps{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px}
+.gzo-steps li{border-top:2px solid var(--lime);padding-top:12px}
+.gzo-step-n{font:600 13px var(--font-mono);color:var(--lime)}
+.gzo-steps b{display:block;margin:6px 0 4px;font-size:17px}
+.gzo-steps p{margin:0;font-size:14px;line-height:1.55;opacity:.85}
+.gzo-guide .lp-faq details{border-color:#2e3034}
+.gzo-guide .lp-faq summary{font-weight:700;font-size:17px}

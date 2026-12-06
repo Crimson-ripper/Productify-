@@ -73,7 +73,7 @@ export default function AdminGzTestMachines() {
 
   return (
     <Panel title="Gamezone test machines">
-      <p className="dash-note">Give a test VM a PG Connect session code. The tester installs PG Connect, enters the code and plays: no WireGuard or other setup. The VM must use the Gamezone image and accept the backend's Gamezone SSH key. Not billed; ending a code doesn't stop the VM.</p>
+      <p className="dash-note">Give a test VM a Arcadia session code. The tester installs Arcadia, enters the code and plays: no WireGuard or other setup. The VM must use the Gamezone image and accept the backend's Gamezone SSH key. Not billed; ending a code doesn't stop the VM.</p>
       <form className="dash-form" onSubmit={create}>
         <div className="three-col">
           <label>Public IP address<input required value={form.host} onChange={set("host")} placeholder="216.48.177.6" maxLength={15} inputMode="decimal" /></label>

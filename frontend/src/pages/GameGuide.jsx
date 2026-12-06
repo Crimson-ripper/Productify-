@@ -73,7 +73,7 @@ export default function GameGuide({ slug: slugProp }) {
               <ol className="gzg-steps">
                 <li>Get the game on your store account.</li>
                 <li>Pick a machine near you and start a session.</li>
-                <li>Open PG Connect, sign in to your store and press Play.</li>
+                <li>Open Arcadia, sign in to your store and press Play.</li>
               </ol>
               {guide.tips?.length > 0 && (
                 <ul className="gzg-tips">{guide.tips.map((t) => <li key={t}>{t}</li>)}</ul>

@@ -4525,7 +4525,7 @@ async def gamezone_play_worker(session_id: str):
                 "status": "running", "started_at": now_iso, "hourly_price": price, "base_price": price,
                 "vm_host": host, "vm_ssh_port": ssh_port, "wg_port": wg_port, "wg_host_key": ready["host_key"],
                 "setup_detail": None},
-                "$push": {"logs": f"[{now_iso[:19]}] Ready at ${price:.2f}/h. Billing started. Open PG Connect to play."}})
+                "$push": {"logs": f"[{now_iso[:19]}] Ready at ${price:.2f}/h. Billing started. Open Arcadia to play."}})
             if getattr(res, "modified_count", 1) and inst.get("renter_email"):
                 spawn(emailer.instance_started(inst["renter_email"], inst.get("renter_name", "there"),
                                                f"Gamezone {inst['gpu']}", price, session_id))
@@ -4602,7 +4602,7 @@ async def gamezone_idle_check(inst: dict, now: datetime):
     if (now - since).total_seconds() >= GZ_IDLE_MINUTES * 60:
         secs, cost = _live_usage(inst, now)
         await finish_instance(inst, secs, cost, now.isoformat(),
-                              reason=f"nobody was connected through PG Connect for {GZ_IDLE_MINUTES} minutes")
+                              reason=f"nobody was connected through Arcadia for {GZ_IDLE_MINUTES} minutes")
 
 
 def _idle_seconds_left(inst: dict, now: datetime):
@@ -4647,7 +4647,7 @@ async def gamezone_connect(code: str, data: Optional[GzConnectInput] = None):
         raise HTTPException(404, "unknown session code")
     if inst.get("status") in ("finding", "starting"):
         return JSONResponse(status_code=409, content={
-            "detail": "Your gaming machine is still starting. PG Connect will keep trying.", "retry_after": 30})
+            "detail": "Your gaming machine is still starting. Arcadia will keep trying.", "retry_after": 30})
     if inst.get("status") != "running":
         raise HTTPException(410, "This session has ended.")
     if inst.get("provider") not in GZ_STREAM_PROVIDERS:
@@ -4656,7 +4656,7 @@ async def gamezone_connect(code: str, data: Optional[GzConnectInput] = None):
     try:
         await asyncio.to_thread(gz_play.add_peer, inst["vm_host"], inst["vm_ssh_port"], data.wireguard_public_key)
     except ValueError:
-        raise HTTPException(400, "PG Connect didn't send a valid tunnel key. Update PG Connect and try again.")
+        raise HTTPException(400, "Arcadia didn't send a valid tunnel key. Update Arcadia and try again.")
     except Exception as e:
         logger.warning(f"game {inst['id']}: peer add failed: {e}")
         raise HTTPException(502, "Couldn't reach your gaming machine. Try again in a moment.")
@@ -5868,7 +5868,7 @@ async def test_session_prepare_original(session_id: str, build: dict, deps=()):
                                 inst["original_platform"], build["exe"], deps)
         now_iso = datetime.now(timezone.utc).isoformat()
         await db.instances.update_one({"id": session_id, "status": "starting"}, {"$set": {"status": "running", "setup_detail": None},
-                                      "$push": {"logs": f"[{now_iso[:19]}] {inst['original_title']} is ready. PG Connect opens it directly."}})
+                                      "$push": {"logs": f"[{now_iso[:19]}] {inst['original_title']} is ready. Arcadia opens it directly."}})
     except Exception as e:
         logger.warning(f"test session {session_id}: original setup failed: {e}")
         now_iso = datetime.now(timezone.utc).isoformat()

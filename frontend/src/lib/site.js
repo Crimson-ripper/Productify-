@@ -12,5 +12,7 @@ export const SITE_URL = IS_PLAY ? PLAY_SITE_URL : MAIN_URL;
 // and the old /gamezone page go there. Unset, the main site keeps serving /gamezone itself.
 export const PLAY_URL = IS_PLAY ? "" : (process.env.REACT_APP_PLAY_URL || "").replace(/\/+$/, "");
 
-// Brand name for the gaming site; a new name is still to be decided.
+// Brand for the gaming site (confirmed 2026-12-06), its tagline, and the streaming app's name.
 export const GZ_NAME = "Gamezone";
+export const GZ_TAGLINE = "Play your games anywhere, without limits.";
+export const APP_NAME = "Arcadia"; // the Windows streaming app (called PG Connect up to 0.2.1)
