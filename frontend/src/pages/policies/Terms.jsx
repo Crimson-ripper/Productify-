@@ -8,7 +8,7 @@ export default function Terms() {
       path="/legal/terms"
     >
       <h2>1. Acceptance</h2>
-      <p>By creating an account or making a purchase, you agree to these Terms, our Privacy Policy, our Refund Policy, our Cookie Policy and our Acceptable Use Policy. If you do not agree, do not use Productify.</p>
+      <p>Productify (productifynow.com) is operated by Aryansh Kulshreshtha, an individual based in Singrauli, Madhya Pradesh, India (see <a href="/legal/contact">Contact Us</a>). By creating an account or making a purchase, you agree to these Terms, our Privacy Policy, our Refund Policy, our Cookie Policy and our Acceptable Use Policy. If you do not agree, do not use Productify.</p>
 
       <h2>2. Eligibility</h2>
       <p>You must be at least 18 years old and legally able to enter into a contract in your jurisdiction. Businesses may register through an authorised representative.</p>
@@ -73,7 +73,7 @@ export default function Terms() {
       <p>We may suspend or terminate accounts for breach of these Terms, fraud, safety concerns, or where legally required. You may close your account at any time from your profile page.</p>
 
       <h2>12. Dispute resolution & governing law</h2>
-      <p>For buyers and sellers <b>in India</b>: these Terms are governed by the laws of India; courts at Bengaluru have exclusive jurisdiction, subject to any consumer-forum rights under the Consumer Protection Act 2019.</p>
+      <p>For buyers and sellers <b>in India</b>: these Terms are governed by the laws of India; courts at Singrauli, Madhya Pradesh have exclusive jurisdiction, subject to any consumer-forum rights under the Consumer Protection Act 2019.</p>
       <p>For buyers and sellers <b>in the EU/UK</b>: nothing in these Terms deprives you of the protection of mandatory local consumer law, and you may bring proceedings in your country of habitual residence.</p>
       <p>For buyers and sellers <b>in the US</b>: disputes are governed by the laws of the State of Delaware, without regard to conflict-of-laws rules. Small-claims court remains an option.</p>
       <p>For buyers and sellers <b>in Australia</b>: the Australian Consumer Law applies where relevant, and disputes may be brought in the courts of the buyer's state of residence.</p>

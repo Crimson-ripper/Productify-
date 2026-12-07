@@ -9,7 +9,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
-const LEGAL = ["/legal/privacy", "/legal/terms", "/legal/refunds", "/legal/cookies", "/legal/acceptable-use", "/legal/contact"];
+const LEGAL = ["/legal/privacy", "/legal/terms", "/legal/refunds", "/legal/cookies", "/legal/acceptable-use", "/legal/delivery", "/legal/contact"];
 const MAIN_ROUTES = [
   "/", "/rent-compute", "/earn-with-hardware", "/waitlist", "/apply",
   "/pricing", "/security", "/faq", "/rentals", ...LEGAL,

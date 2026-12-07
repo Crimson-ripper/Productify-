@@ -58,6 +58,7 @@ import Terms from "@/pages/policies/Terms";
 import Refund from "@/pages/policies/Refund";
 import Cookies from "@/pages/policies/Cookies";
 import AcceptableUse from "@/pages/policies/AcceptableUse";
+import Delivery from "@/pages/policies/Delivery";
 import Contact from "@/pages/policies/Contact";
 import CookieBanner from "@/components/CookieBanner";
 import VerifyEmailBar from "@/components/VerifyEmailBar";
@@ -100,6 +101,7 @@ const playRoutes = (
     <Route path="/legal/refunds" element={<Refund />} />
     <Route path="/legal/cookies" element={<Cookies />} />
     <Route path="/legal/acceptable-use" element={<AcceptableUse />} />
+    <Route path="/legal/delivery" element={<Delivery />} />
     <Route path="/legal/contact" element={<Contact />} />
     <Route path="*" element={<GoTo base={MAIN_URL} />} />
   </>
@@ -175,6 +177,7 @@ export function AppRouter() {
           <Route path="/legal/refunds" element={<Refund />} />
           <Route path="/legal/cookies" element={<Cookies />} />
           <Route path="/legal/acceptable-use" element={<AcceptableUse />} />
+          <Route path="/legal/delivery" element={<Delivery />} />
           <Route path="/legal/contact" element={<Contact />} />
           <Route path="*" element={<NotFound />} />
           </>)}

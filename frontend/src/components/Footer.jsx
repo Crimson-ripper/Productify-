@@ -37,6 +37,7 @@ function PlayFooter() {
           <Link to="/legal/refunds" data-testid="footer-refunds-link">Refunds</Link>
           <Link to="/legal/cookies" data-testid="footer-cookies-link">Cookies</Link>
           <Link to="/legal/acceptable-use" data-testid="footer-aup-link">Acceptable use</Link>
+          <Link to="/legal/delivery" data-testid="footer-delivery-link">Shipping & delivery</Link>
           <button type="button" className="footer-linkbtn" onClick={cookieSettings}>Cookie settings</button>
         </div>
       </div>
@@ -96,6 +97,7 @@ export default function Footer() {
           <Link to="/legal/refunds" data-testid="footer-refunds-link">Refunds</Link>
           <Link to="/legal/cookies" data-testid="footer-cookies-link">Cookies</Link>
           <Link to="/legal/acceptable-use" data-testid="footer-aup-link">Acceptable use</Link>
+          <Link to="/legal/delivery" data-testid="footer-delivery-link">Shipping & delivery</Link>
           <button type="button" className="footer-linkbtn" onClick={cookieSettings}>Cookie settings</button>
         </div>
       </div>

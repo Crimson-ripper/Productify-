@@ -9,13 +9,13 @@ const RENTER = [
   ["Hourly price", "Each provider sets an hourly price for their machine. You see it on the machine's page before you start."],
   ["Storage", "The disk you choose for an instance adds $0.0002 per GB per hour. A 50 GB disk adds $0.01 per hour."],
   ["When billing starts and stops", "Cost is calculated from the seconds the instance is running, at the hourly rate. It starts when the instance starts and stops when you stop it."],
-  ["Bandwidth", "[TODO: confirm whether network transfer is included or charged]"],
-  ["Currency", "Prices are shown in US dollars. [TODO: confirm local-currency display and taxes]"],
+  ["Bandwidth", "Included in the hourly price. There is no separate charge for data you download or upload."],
+  ["Currency", "Prices and credits are in US dollars; your card or UPI payment is converted by the payment provider. Productify is not registered for GST, so no GST is added to your payment."],
 ];
 
 const PROVIDER = [
   ["Platform fee", "Productify keeps 10% of rental revenue on the Free seller plan. Paid seller plans aren't available yet."],
-  ["Withdrawals", "Withdraw once your balance is at least $10. Each request is reviewed, then paid to bank, PayPal or UPI. [TODO: confirm payout timing]"],
+  ["Withdrawals", "Withdraw once your balance is at least $10. Each request is reviewed, then paid to bank, PayPal or UPI."],
   ["No guaranteed income", "Earnings depend on utilisation, your price, power costs and downtime. Your machine may not be rented at all."],
 ];
 
