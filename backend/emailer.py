@@ -135,9 +135,9 @@ async def credits_zero(to: str, name: str, grace_minutes: int, min_topup: float)
                           f"automatically in {grace_minutes} minutes, and its files deleted.") +
                        _p(f"To keep it running, top up at least {money(min_topup)} within {grace_minutes} minutes. "
                           f"That covers the {grace_minutes} extra minutes and at least 30 more minutes of use."),
-                       ("Top up credits", f"{SITE}/pricing")),
+                       ("Top up credits", f"{SITE}/credits")),
                f"Hi {name},\n\nYour credits have run out. Your machine will be shut down automatically in "
-               f"{grace_minutes} minutes. Top up at least {money(min_topup)} to keep it running: {SITE}/pricing")
+               f"{grace_minutes} minutes. Top up at least {money(min_topup)} to keep it running: {SITE}/credits")
 
 
 async def gpu_available(to: str, gpu: str, rental_id: str):

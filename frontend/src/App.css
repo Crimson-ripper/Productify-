@@ -2368,3 +2368,43 @@ header.topbar,.footer-grid{border:0!important}
 .gzo-guide .lp-faq details{border-color:#2e3034}
 .gzo-guide .lp-faq summary{font-weight:700;font-size:17px}
 .gz-client-logo{background:none;padding:0}  /* Arcadia "Play A" icon (2026-12-07) */
+
+/* Credits page, shared by both sites (2026-12-07): dark balance card on the light app background */
+.credits-page{padding:calc(var(--sp-7) + 30px) 6% var(--sp-8);background:var(--paper);color:var(--ink);min-height:70vh}
+.credits-hero{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--sp-5);padding:var(--sp-6);background:var(--ink);color:var(--on-ink)}
+.credits-balance{max-width:640px}
+.credits-label{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--on-ink-muted)}
+.credits-balance b{display:block;font:700 clamp(48px,7vw,84px) var(--font-heading);letter-spacing:-.05em;line-height:1;margin:12px 0 14px;color:var(--lime)}
+.credits-balance p{margin:0;color:var(--on-ink-muted);font-size:15px;line-height:1.6}
+.credits-quick{display:flex;flex-wrap:wrap;gap:10px}
+.credits-hero .secondary-button{background:transparent;color:var(--on-ink);border-color:var(--ink-line)}
+.credits-section{padding-top:var(--sp-7)}
+.credits-section h2{font:600 var(--fs-h2) var(--font-heading);letter-spacing:-.05em;line-height:1.05;margin:0 0 var(--sp-4);color:var(--ink)}
+.credits-note{color:var(--muted);font-size:14px;line-height:1.6}
+.credits-note a{color:var(--ink);text-decoration:underline}
+.credits-list{list-style:none;margin:0 0 var(--sp-4);padding:0 var(--sp-4);background:var(--surface);border:1px solid var(--line)}
+.credits-list li{display:grid;grid-template-columns:32px 1fr auto auto;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.credits-list li:last-child{border-bottom:0}
+.credits-ico{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--surface-2);color:var(--muted)}
+.credits-ico.plus{background:var(--ok-bg,#e9f3e5);color:var(--ok)}
+.credits-what{display:flex;flex-direction:column;min-width:0}
+.credits-what b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.credits-what small,.credits-after{color:var(--subtle);font-size:12px}
+.credits-amt{font:700 16px var(--font-heading);font-variant-numeric:tabular-nums}
+.credits-amt.plus{color:var(--ok)}
+.credits-after{min-width:70px;text-align:right}
+@media(max-width:600px){.credits-hero{padding:var(--sp-5)}.credits-list li{grid-template-columns:32px 1fr auto}.credits-after{display:none}.credits-quick{width:100%}.credits-quick a{flex:1;justify-content:center}}
+.nb-menu-credit{margin-left:auto;font-weight:700}
+
+/* Admin payments (2026-12-07) */
+.pay-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.pay-stats>div{display:flex;flex-direction:column;gap:4px;padding:14px;border:1px solid var(--line)}
+.pay-stats small{font-size:12px;color:var(--subtle)}
+.pay-stats b{font:700 22px var(--font-heading);letter-spacing:-.02em}
+.pay-stats span{font-size:12px;color:var(--muted)}
+.pay-filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.pay-filters input{flex:1;min-width:200px}
+.pay-badge{display:inline-block;padding:2px 8px;font-size:12px;border:1px solid var(--line);color:var(--muted)}
+.pay-badge.paid{border-color:var(--ok);color:var(--ok)}
+.pay-plus{color:var(--ok);font-weight:600}
+.pay-minus{color:var(--danger);font-weight:600}

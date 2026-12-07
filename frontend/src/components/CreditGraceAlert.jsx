@@ -45,7 +45,7 @@ export default function CreditGraceAlert() {
           gives you at least 30 more minutes. We've also emailed you.
         </p>
         <div className="gz-session-actions">
-          <Link className="primary-button" to="/pricing" onClick={() => setHidden(true)}>Top up credits</Link>
+          <Link className="primary-button" to="/credits" onClick={() => setHidden(true)}>Top up credits</Link>
           <button className="secondary-button" onClick={() => setHidden(true)}>Close</button>
         </div>
       </div>

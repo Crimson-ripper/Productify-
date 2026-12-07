@@ -23,6 +23,7 @@ class _DB:
     def __init__(self):
         self.users = _Coll([{"id": "u1", "name": "Ana", "email": "ana@example.com", "compute_credits": 1.0}])
         self.payment_transactions = _Coll()
+        self.credit_ledger = _Coll()
 
 
 class _Resp:
@@ -121,6 +122,41 @@ class RazorpayTests(unittest.TestCase):
         self.assertEqual(self.c.post("/api/payments/razorpay/verify", json={"razorpay_order_id": "order_T1"}).status_code, 400)
         self.assertEqual(self.db.users.rows[0]["compute_credits"], 1.0)
         self.assertEqual(self.db.payment_transactions.rows[0]["payment_status"], "pending")
+
+
+    def pay(self):
+        self.order()
+        return self.c.post("/api/payments/razorpay/verify", json={
+            "razorpay_order_id": "order_T1", "razorpay_payment_id": "pay_1", "razorpay_signature": sign("order_T1", "pay_1")})
+
+    def test_purchase_shows_in_history(self):
+        self.pay()
+        h = self.c.get("/api/credits/history").json()
+        self.assertEqual([(e["kind"], e["delta"], e["balance_after"]) for e in h["entries"]], [("purchase", 21.0, 22.0)])
+        self.assertEqual(h["payments"][0]["payment_status"], "paid")
+
+    def admin(self, role="admin"):
+        server.app.dependency_overrides[server.current_user] = lambda: {"id": "a1", "email": "boss@example.com", "role": role}
+
+    def test_admin_sees_payments_and_totals(self):
+        self.pay()
+        self.assertEqual(self.c.get("/api/admin/payments").status_code, 403)    # ordinary user
+        self.admin()
+        r = self.c.get("/api/admin/payments").json()
+        self.assertEqual((r["mode"], r["payments"][0]["email"], r["totals"]["all"]["count"]), ("test", "ana@example.com", 1))
+        self.assertEqual(r["totals"]["all"]["credits"], 21.0)
+
+    def test_admin_adjustment_is_logged_and_guarded(self):
+        self.admin("sub-admin")
+        self.assertEqual(self.c.post("/api/admin/credits/adjust", json={"email": "ana@example.com", "amount": 5, "reason": "x y"}).status_code, 403)
+        self.admin()
+        adj = lambda amount, reason="goodwill": self.c.post("/api/admin/credits/adjust", json={"email": "ana@example.com", "amount": amount, "reason": reason})
+        self.assertEqual(adj(5, "").status_code, 400)          # reason required
+        self.assertEqual(adj(-50).status_code, 400)            # can't go negative
+        r = adj(5)
+        self.assertEqual((r.status_code, r.json()["compute_credits"]), (200, 6.0), r.text)
+        self.assertEqual(self.db.credit_ledger.rows[-1]["label"], "Adjusted by Productify: goodwill")
+        self.assertEqual(self.c.get("/api/admin/credits/u1").json()["entries"][0]["delta"], 5.0)
 
 
 if __name__ == "__main__":

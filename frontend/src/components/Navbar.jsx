@@ -1,6 +1,7 @@
 import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
-import { Search, ShoppingBag, UserRound, Menu, X, LogOut, LayoutDashboard, ShieldCheck, Package, Zap, ChevronDown } from "lucide-react";
+import { Search, ShoppingBag, UserRound, Menu, X, LogOut, LayoutDashboard, ShieldCheck, Package, Zap, ChevronDown, Wallet } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { api, money } from "@/lib/api";
 import { useCart } from "@/contexts/CartContext";
 import { useEffect, useRef, useState } from "react";
 import { MARKETPLACE_ENABLED } from "@/lib/features";
@@ -49,6 +50,12 @@ export default function Navbar() {
   const accountRef = useRef(null);
   const isAdmin = user && (user.role === "admin" || user.role === "sub-admin");
   const firstName = user?.name ? user.name.split(" ")[0] : "Account";
+  // Credit balance in the account menu; refreshed each time the menu opens.
+  const [credits, setCredits] = useState(null);
+  useEffect(() => {
+    if (!user?.id || !(accountOpen || menuOpen)) return;
+    api.get("/credits/balance").then((r) => setCredits(r.data?.compute_credits ?? 0)).catch(() => {});
+  }, [user?.id, accountOpen, menuOpen]);
   const close = () => setMenuOpen(false);
 
   // Close menus on navigation, Escape, or a click outside.
@@ -145,6 +152,7 @@ export default function Navbar() {
               <div className="account-menu" data-testid="account-menu" role="menu">
                 <div className="nb-menu-head"><b>{user.name || "Your account"}</b><small>{user.email}</small></div>
                 <Link to="/profile" role="menuitem" data-testid="menu-profile-link"><UserRound size={15} /> Profile</Link>
+                <Link to="/credits" role="menuitem" data-testid="menu-credits-link"><Wallet size={15} /> Credits{credits != null && <b className="nb-menu-credit">{money(credits)}</b>}</Link>
                 {MARKETPLACE_ENABLED && <Link to="/orders" role="menuitem" data-testid="menu-orders-link"><ShoppingBag size={15} /> Orders</Link>}
                 <Link to="/instances" role="menuitem" data-testid="menu-instances-link"><Zap size={15} /> My instances</Link>
                 {!IS_PLAY && (isAdmin ? (
@@ -187,6 +195,7 @@ export default function Navbar() {
           {user ? (
             <>
               <Link to="/profile" onClick={close}>Profile</Link>
+              <Link to="/credits" onClick={close}>Credits{credits != null ? ` · ${money(credits)}` : ""}</Link>
               {MARKETPLACE_ENABLED && <Link to="/orders" onClick={close}>Orders</Link>}
               <Link to="/instances" onClick={close}>My instances</Link>
               {!IS_PLAY && <Link to="/dashboard" onClick={close} className={isAdmin ? "menu-admin" : undefined}>{isAdmin ? "Admin console" : "Dashboard"}</Link>}

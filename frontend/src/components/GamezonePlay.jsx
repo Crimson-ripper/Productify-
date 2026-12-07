@@ -260,7 +260,7 @@ export default function GamezonePlay({ downloadUrl }) {
             <h3 id="gz-low-title"><AlertTriangle size={18} /> Your credit is running low</h3>
             <p>{session.minutes_left < 1 ? "Less than a minute" : `About ${session.minutes_left} minute${session.minutes_left === 1 ? "" : "s"}`} of play left. Your session ends when your credit runs out. We've also emailed you.</p>
             <div className="gz-session-actions">
-              <Link className="primary-button" to="/pricing" target="_blank" rel="noopener">Add credits</Link>
+              <Link className="primary-button" to="/credits" target="_blank" rel="noopener">Add credits</Link>
               <button className="secondary-button" onClick={() => setLowDismissed(true)}>Keep playing</button>
             </div>
           </div>

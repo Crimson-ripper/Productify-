@@ -4009,6 +4009,21 @@ CREDIT_PLANS = [  # 1 credit = US$1. Paid packs are planned, not on sale (paymen
 ]
 
 
+async def credit_log(user_id: str, delta: float, kind: str, label: str, ref: str = "", site: str = ""):
+    """One row per change to a user's compute_credits (2026-12-07). The balance itself stays on the user;
+    this is the history shown on the Credits page and in the admin panel. Never blocks the caller."""
+    if not user_id or not delta:
+        return
+    try:
+        u = await db.users.find_one({"id": user_id}, {"_id": 0, "compute_credits": 1}) or {}
+        await db.credit_ledger.insert_one({
+            "id": f"cl-{uuid.uuid4().hex[:12]}", "user_id": user_id, "delta": round(float(delta), 4), "kind": kind,
+            "label": label, "ref": ref, "site": site, "balance_after": round(float(u.get("compute_credits", 0.0)), 4),
+            "at": datetime.now(timezone.utc).isoformat()})
+    except Exception as e:
+        logger.warning(f"credit ledger write failed for {user_id}: {e}")
+
+
 async def finish_instance(inst: dict, total_sec: int, accum_cost: float, now_iso: str, reason: str, destroy: bool = True) -> float:
     """Terminate an instance exactly once: record usage, charge the renter's credits,
     credit the provider (minus platform fee) and destroy the container on the host."""
@@ -4041,6 +4056,10 @@ async def finish_instance(inst: dict, total_sec: int, accum_cost: float, now_iso
             logger.warning(f"original settle failed for {inst['id']}: {e}")
     if charge > 0:
         await db.users.update_one({"id": inst.get("user_id")}, {"$inc": {"compute_credits": -charge}})
+        gz = str(inst.get("template_id") or "").startswith("gamezone")
+        await credit_log(inst.get("user_id"), -charge, "gamezone" if gz else "rental",
+                         ("Gamezone session" if gz else f"GPU rental · {inst.get('gpu') or 'GPU'}") + f" · {max(1, round(total_sec / 60))} min",
+                         inst.get("id", ""), "play" if gz else "main")
         seller_id = inst.get("seller_id")
         seller = await db.users.find_one({"id": seller_id}) if seller_id else None
         if seller:
@@ -5462,6 +5481,7 @@ async def originals_buy(original_id: str, user=Depends(current_user)):
     res = await db.users.update_one({"id": user["id"], "compute_credits": {"$gte": price}}, {"$inc": {"compute_credits": -price}})
     if not getattr(res, "modified_count", 1):
         raise HTTPException(402, f"You need ${price:.2f} of credits to buy this game.")
+    await credit_log(user["id"], -price, "original", f"Bought {g.get('title') or 'an Original'}", g["id"], "play")
     dev, platform = gzo.split_sale(price)
     pid = f"op-{uuid.uuid4().hex[:12]}"
     await db.original_purchases.insert_one({"id": pid, "original_id": g["id"], "user_id": user["id"], "price": price,
@@ -5499,6 +5519,7 @@ async def originals_promo_deposit(original_id: str, data: OriginalAmountInput, u
     if not getattr(res, "modified_count", 1):
         raise HTTPException(402, "You don't have that many credits.")
     await db.originals.update_one({"id": g["id"]}, {"$inc": {"promo_balance": amount}})
+    await credit_log(user["id"], -amount, "promo", f"Promo credits for {g.get('title') or 'your game'}", g["id"], "play")
     await _ledger(g["developer_id"], g["id"], "promo_deposit", -amount)
     return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
 
@@ -5511,6 +5532,7 @@ async def originals_promo_withdraw(original_id: str, data: OriginalAmountInput, 
     if not getattr(res, "modified_count", 1):
         raise HTTPException(409, "The promo balance is lower than that (some may be set aside for players playing now).")
     await db.users.update_one({"id": g["developer_id"]}, {"$inc": {"compute_credits": amount}})
+    await credit_log(g["developer_id"], amount, "promo", f"Promo credits returned from {g.get('title') or 'your game'}", g["id"], "play")
     await _ledger(g["developer_id"], g["id"], "promo_withdraw", amount)
     return {"game": _original_owner_view(await db.originals.find_one({"id": original_id}, {"_id": 0}))}
 
@@ -6105,8 +6127,89 @@ async def razorpay_verify_payment(data: RazorpayVerifyInput, user=Depends(curren
                   "updated_at": now_iso}})
     if getattr(res, "modified_count", 0):
         await db.users.update_one({"id": user["id"]}, {"$inc": {"compute_credits": float(tx["credits"])}})
+        await credit_log(user["id"], float(tx["credits"]), "purchase",
+                         f"Bought {tx.get('plan_id', 'credit').title()} pack · ₹{tx.get('amount', 0):,.0f}", data.razorpay_payment_id)
     u = await db.users.find_one({"id": user["id"]}) or {}
     return {"ok": True, "added": tx["credits"], "compute_credits": float(u.get("compute_credits", 0.0))}
+
+
+@api.get("/credits/history")
+async def credits_history(limit: int = 100, user=Depends(current_user)):
+    """The signed-in user's credit changes (newest first) and their recent card/UPI payments."""
+    rows = await db.credit_ledger.find({"user_id": user["id"]}, {"_id": 0}).sort("at", -1).to_list(min(max(limit, 1), 500))
+    pays = await db.payment_transactions.find({"user_id": user["id"], "kind": "credits"},
+                                              {"_id": 0, "razorpay_order_id": 1, "plan_id": 1, "credits": 1, "amount": 1,
+                                               "currency": 1, "payment_status": 1, "created_at": 1}).sort("created_at", -1).to_list(50)
+    return {"entries": rows, "payments": pays}
+
+
+class AdminCreditAdjustInput(BaseModel):
+    email: str
+    amount: float
+    reason: str
+
+
+@api.get("/admin/payments")
+async def admin_payments(status: str = "all", q: str = "", limit: int = 100, user=Depends(current_user)):
+    """Credit-pack payments with the buyer's email, plus paid totals (all time, last 30 days, today)."""
+    require_admin(user)
+    query = {"kind": "credits"}
+    if status in ("paid", "pending"):
+        query["payment_status"] = status
+    txs = await db.payment_transactions.find(query, {"_id": 0}).sort("created_at", -1).to_list(min(max(limit, 1), 500))
+    ids = list({t.get("user_id") for t in txs if t.get("user_id")})
+    users = {u["id"]: u for u in await db.users.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "email": 1, "name": 1}).to_list(len(ids) or 1)}
+    for t in txs:
+        u = users.get(t.get("user_id"), {})
+        t["email"], t["name"] = u.get("email", ""), u.get("name", "")
+    if q.strip():
+        ql = q.strip().lower()
+        txs = [t for t in txs if ql in (t["email"] + t.get("razorpay_order_id", "") + t.get("razorpay_payment_id", "")).lower()]
+    paid = await db.payment_transactions.find({"kind": "credits", "payment_status": "paid"},
+                                              {"_id": 0, "amount": 1, "credits": 1, "created_at": 1}).to_list(10000)
+    now = datetime.now(timezone.utc)
+
+    def total(since):
+        rows = [p for p in paid if not since or str(p.get("created_at", "")) >= since.isoformat()]
+        return {"count": len(rows), "inr": round(sum(float(p.get("amount", 0)) for p in rows), 2),
+                "credits": round(sum(float(p.get("credits", 0)) for p in rows), 2)}
+
+    balances = await db.users.find({"compute_credits": {"$gt": 0}}, {"_id": 0, "compute_credits": 1}).to_list(100000)
+    return {"payments": txs, "mode": "test" if RAZORPAY_KEY_ID.startswith("rzp_test") else ("live" if RAZORPAY_KEY_ID else "off"),
+            "totals": {"all": total(None), "30d": total(now - timedelta(days=30)),
+                       "today": total(now.replace(hour=0, minute=0, second=0, microsecond=0))},
+            "outstanding_credits": round(sum(float(b.get("compute_credits", 0)) for b in balances), 2)}
+
+
+@api.get("/admin/credits/{user_id}")
+async def admin_user_credits(user_id: str, user=Depends(current_user)):
+    require_admin(user)
+    u = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "email": 1, "name": 1, "compute_credits": 1})
+    if not u:
+        raise HTTPException(404, "User not found")
+    rows = await db.credit_ledger.find({"user_id": user_id}, {"_id": 0}).sort("at", -1).to_list(200)
+    return {"user": u, "entries": rows}
+
+
+@api.post("/admin/credits/adjust")
+async def admin_adjust_credits(data: AdminCreditAdjustInput, user=Depends(current_user)):
+    """Add (positive) or remove (negative) credits by hand, e.g. a goodwill refund. Always logged with a reason."""
+    if user.get("role") != "admin":
+        raise HTTPException(403, "Only admins can change balances")
+    reason = (data.reason or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(400, "Give a reason (it is shown in the user's credit history).")
+    if not data.amount or abs(data.amount) > 1000:
+        raise HTTPException(400, "Amount must be between -1000 and 1000, and not 0.")
+    target = await db.users.find_one({"email": data.email.strip().lower()}, {"_id": 0, "id": 1, "compute_credits": 1})
+    if not target:
+        raise HTTPException(404, "No account with that email")
+    if data.amount < 0 and float(target.get("compute_credits", 0)) + data.amount < 0:
+        raise HTTPException(400, "That would make the balance negative.")
+    await db.users.update_one({"id": target["id"]}, {"$inc": {"compute_credits": round(float(data.amount), 4)}})
+    await credit_log(target["id"], data.amount, "adjustment", f"Adjusted by Productify: {reason}", user.get("email", ""))
+    u = await db.users.find_one({"id": target["id"]}, {"_id": 0, "compute_credits": 1}) or {}
+    return {"ok": True, "compute_credits": float(u.get("compute_credits", 0.0))}
 
 
 @api.get("/credits/balance")
@@ -6133,6 +6236,7 @@ async def claim_free_credits(user=Depends(current_user)):
     )
     if not getattr(res, "modified_count", 0):
         raise HTTPException(409, "You've already claimed your free credits.")
+    await credit_log(user["id"], FREE_BETA_CREDITS, "free", "Free beta credit")
     u = await db.users.find_one({"id": user["id"]}) or {}
     return {"ok": True, "added": FREE_BETA_CREDITS, "compute_credits": float(u.get("compute_credits", 0.0))}
 
@@ -7203,6 +7307,12 @@ async def startup():
         logger.warning(f"Storage will retry on first upload: {e}")
     await seed()
     await remove_mock_listings()
+    try:  # credit history and payments are looked up by user and by Razorpay order (2026-12-07)
+        await db.credit_ledger.create_index([("user_id", 1), ("at", -1)])
+        await db.payment_transactions.create_index("razorpay_order_id", sparse=True)
+        await db.payment_transactions.create_index([("user_id", 1), ("created_at", -1)])
+    except Exception as e:
+        logger.warning(f"Could not create payment indexes: {e}")
 
     # Initialize Node Lifecycle & Currency Engines with database
     node_manager.set_db(db)

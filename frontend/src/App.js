@@ -36,6 +36,7 @@ import PaymentCancel from "@/pages/PaymentCancel";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
 import Profile from "@/pages/Profile";
+import Credits from "@/pages/Credits";
 import Orders from "@/pages/Orders";
 import DashboardHome from "@/pages/DashboardHome";
 import SellerDashboard from "@/pages/SellerDashboard";
@@ -91,6 +92,7 @@ const playRoutes = (
     <Route path="/register" element={<Register />} />
     <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+          <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
     <Route path="/instances" element={<ProtectedRoute><MyInstances /></ProtectedRoute>} />
     <Route path="/instances/:id" element={<ProtectedRoute><InstanceDetail /></ProtectedRoute>} />
     <Route path="/payment/processing" element={<ProtectedRoute><PaymentProcessing /></ProtectedRoute>} />
@@ -163,6 +165,7 @@ export function AppRouter() {
           <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/register" element={<Register />} />
           <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+          <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
           <Route path="/orders" element={market(<ProtectedRoute><Orders /></ProtectedRoute>)} />
           <Route path="/instances" element={<ProtectedRoute><MyInstances /></ProtectedRoute>} />
           <Route path="/instances/:id" element={<ProtectedRoute><InstanceDetail /></ProtectedRoute>} />

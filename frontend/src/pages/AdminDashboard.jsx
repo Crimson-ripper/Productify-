@@ -23,7 +23,8 @@ import {
   Layers,
   ShieldAlert,
   Edit2,
-  Check
+  Check,
+  Wallet
 } from "lucide-react";
 import { api, money, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -31,6 +32,7 @@ import DashboardShell, { Stat, Panel, Attention } from "@/components/DashboardSh
 import AdminCleanup from "@/components/AdminCleanup";
 import AdminGpuPrices from "@/components/AdminGpuPrices";
 import AdminGzTestMachines from "@/components/AdminGzTestMachines";
+import AdminPayments from "@/components/AdminPayments";
 import { AdminActivity, AdminOrders, AdminMachines, AdminInstances, AdminLeads } from "@/components/AdminData";
 import { toast } from "sonner";
 
@@ -461,6 +463,7 @@ export default function AdminDashboard() {
   const nav = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "reviews", label: "Review queue", icon: Package, count: stats.pending_reviews_count },
+    { key: "payments", label: "Payments & credits", icon: Wallet },
     { key: "payouts", label: "Payouts", icon: CreditCard, count: stats.pending_payouts_count },
     { key: "reports", label: "Reports", icon: Flag, count: stats.open_reports_count },
     { key: "leads", label: "Leads", icon: Inbox },
@@ -473,7 +476,7 @@ export default function AdminDashboard() {
     { key: "gamezone", label: "Gamezone", icon: Gamepad2 },
     { key: "gz-test", label: "Gamezone test codes", icon: Gamepad2 },
   ];
-  const sectionTitle = { overview: "Overview", users: "Users", reviews: "Review queue", payouts: "Payouts", catalog: "Catalog", reports: "Reports", gamezone: "Gamezone", orders: "Orders", machines: "Machines", "gpu-prices": "GPU prices", instances: "GPU instances", "gz-test": "Gamezone test codes" };
+  const sectionTitle = { overview: "Overview", users: "Users", reviews: "Review queue", payouts: "Payouts", catalog: "Catalog", reports: "Reports", gamezone: "Gamezone", orders: "Orders", machines: "Machines", "gpu-prices": "GPU prices", instances: "GPU instances", "gz-test": "Gamezone test codes", payments: "Payments & credits" };
   const attention = [
     stats.pending_reviews_count > 0 && { text: `${stats.pending_reviews_count} listing${stats.pending_reviews_count === 1 ? "" : "s"} waiting for review (${stats.pending_products_count} products, ${stats.pending_rentals_count} GPUs).`, action: { label: "Review", onClick: () => setTab("reviews") } },
     stats.pending_payouts_count > 0 && { text: `${stats.pending_payouts_count} withdrawal request${stats.pending_payouts_count === 1 ? "" : "s"} totalling ${money(stats.pending_payouts_amount)}.`, action: { label: "Decide", onClick: () => setTab("payouts") } },
@@ -1948,6 +1951,7 @@ export default function AdminDashboard() {
         {tab === "machines" && <AdminMachines />}
         {tab === "gpu-prices" && <AdminGpuPrices />}
         {tab === "gz-test" && <AdminGzTestMachines />}
+        {tab === "payments" && <AdminPayments />}
         {tab === "instances" && <AdminInstances />}
     </DashboardShell>
   );
