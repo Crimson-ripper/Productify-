@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
 import hashlib
+import hmac
+import math
 import io
 import json
 import os, re, sys, time, subprocess, uuid, jwt, bcrypt, httpx, requests, logging, secrets, random, asyncio
@@ -6017,6 +6019,96 @@ async def topup_credits(data: CreditTopupInput, user=Depends(current_user)):
     raise HTTPException(503, "Buying credits isn't available yet: payments aren't live.")
 
 
+# ---- Razorpay Standard Checkout for credit packs (2026-12-07; test keys until the account is activated).
+# Keys live only in env (backend/.env locally, Render in production); the secret never reaches the browser.
+RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "").strip()
+RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
+
+
+class RazorpayOrderInput(BaseModel):
+    plan_id: str
+
+
+class RazorpayVerifyInput(BaseModel):
+    razorpay_order_id: str = ""
+    razorpay_payment_id: str = ""
+    razorpay_signature: str = ""
+
+
+def razorpay_ready() -> bool:
+    return bool(RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET)
+
+
+def credit_plans_for_sale() -> list:
+    """Paid packs are on sale only while Razorpay is configured."""
+    return [{**p, "available": True} if p["price_usd"] and razorpay_ready() else p for p in CREDIT_PLANS]
+
+
+@api.post("/payments/razorpay/order")
+async def razorpay_create_order(data: RazorpayOrderInput, user=Depends(current_user)):
+    if not razorpay_ready():
+        raise HTTPException(503, "Payments aren't available right now.")
+    plan = next((p for p in CREDIT_PLANS if p["id"] == data.plan_id and p["price_usd"] > 0), None)
+    if not plan:
+        raise HTTPException(400, "Unknown credit pack.")
+    # Credits are priced in USD; Razorpay charges INR at today's rate, rounded up to the rupee.
+    amount_paise = int(math.ceil(currency_service.convert(plan["price_usd"], "USD", "INR"))) * 100
+    if amount_paise < 100:
+        raise HTTPException(400, "Amount is below Razorpay's minimum of ₹1.")
+    receipt = f"cr_{uuid.uuid4().hex[:20]}"
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as http:
+            r = await http.post("https://api.razorpay.com/v1/orders", auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET),
+                                json={"amount": amount_paise, "currency": "INR", "receipt": receipt,
+                                      "notes": {"user_id": user["id"], "plan_id": plan["id"]}})
+    except httpx.HTTPError as e:
+        logger.error(f"Razorpay order request failed: {e}")
+        raise HTTPException(500, "Couldn't reach the payment provider. Try again.")
+    if r.status_code == 401:
+        logger.error("Razorpay rejected our API keys (401)")
+        raise HTTPException(401, "Payment provider authentication failed.")
+    if r.status_code >= 300:
+        logger.error(f"Razorpay order error {r.status_code}: {r.text[:300]}")
+        raise HTTPException(500, "The payment provider couldn't create the order. Try again.")
+    order = r.json()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await db.payment_transactions.insert_one({
+        "session_id": order["id"], "razorpay_order_id": order["id"], "user_id": user["id"], "kind": "credits",
+        "plan_id": plan["id"], "credits": plan["credits"], "price_usd": plan["price_usd"],
+        "amount": order["amount"] / 100, "currency": "INR", "provider": "razorpay", "receipt": receipt,
+        "status": "initiated", "payment_status": "pending", "created_at": now_iso, "updated_at": now_iso,
+    })
+    return {"order_id": order["id"], "amount": order["amount"], "currency": order["currency"], "key_id": RAZORPAY_KEY_ID,
+            "plan": {"id": plan["id"], "name": plan["name"], "credits": plan["credits"]},
+            "prefill": {"name": user.get("name", ""), "email": user.get("email", "")}}
+
+
+@api.post("/payments/razorpay/verify")
+async def razorpay_verify_payment(data: RazorpayVerifyInput, user=Depends(current_user)):
+    if not (data.razorpay_order_id and data.razorpay_payment_id and data.razorpay_signature):
+        raise HTTPException(400, "Missing payment details.")
+    if not razorpay_ready():
+        raise HTTPException(503, "Payments aren't available right now.")
+    expected = hmac.new(RAZORPAY_KEY_SECRET.encode(), f"{data.razorpay_order_id}|{data.razorpay_payment_id}".encode(),
+                        hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, data.razorpay_signature):
+        logger.warning(f"Razorpay signature mismatch for order {data.razorpay_order_id}")
+        raise HTTPException(400, "Payment verification failed. You have not been charged credits; contact billing if money left your account.")
+    tx = await db.payment_transactions.find_one({"razorpay_order_id": data.razorpay_order_id, "user_id": user["id"]}, {"_id": 0})
+    if not tx:
+        raise HTTPException(400, "Unknown order.")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    # Atomic: only the first verify flips the order to paid and adds credits (safe against double submits).
+    res = await db.payment_transactions.update_one(
+        {"razorpay_order_id": data.razorpay_order_id, "payment_status": {"$ne": "paid"}},
+        {"$set": {"payment_status": "paid", "status": "completed", "razorpay_payment_id": data.razorpay_payment_id,
+                  "updated_at": now_iso}})
+    if getattr(res, "modified_count", 0):
+        await db.users.update_one({"id": user["id"]}, {"$inc": {"compute_credits": float(tx["credits"])}})
+    u = await db.users.find_one({"id": user["id"]}) or {}
+    return {"ok": True, "added": tx["credits"], "compute_credits": float(u.get("compute_credits", 0.0))}
+
+
 @api.get("/credits/balance")
 async def get_credits_balance(user=Depends(current_user)):
     u = await db.users.find_one({"id": user["id"]})
@@ -6026,7 +6118,7 @@ async def get_credits_balance(user=Depends(current_user)):
 
 @api.get("/credits/plans")
 async def get_credit_plans():
-    return CREDIT_PLANS
+    return credit_plans_for_sale()
 
 
 @api.post("/credits/claim-free")
