@@ -17,7 +17,7 @@ import { track } from "@/lib/analytics";
 // indie games (2026-11-21). Players bring their own Steam/Epic games via the play panel above.
 const SHOW_GAME_LIBRARY = false;
 
-const PG_CONNECT_DOWNLOAD_URL = "https://github.com/Crimson-ripper/PG-Connect/releases/download/pfy-v0.2.2/Arcadia-Setup-0.2.2-x64.msi";
+const PG_CONNECT_DOWNLOAD_URL = "https://github.com/Crimson-ripper/PG-Connect/releases/download/pfy-v0.2.3/Arcadia-Setup-0.2.3-x64.msi";
 
 // Play site only (2026-12-06, from the gamezone-brand preview): how it works and the FAQ.
 const HOW_IT_WORKS = [
@@ -331,7 +331,7 @@ export default function Gamezone() {
 
       <section className="gz-client-wrap" aria-labelledby="gz-client-title">
         <div className="gz-client">
-        <div className="gz-client-mark" aria-hidden="true">{APP_NAME[0]}</div>
+        <img className="gz-client-mark gz-client-logo" src="/img/arcadia.svg" width="48" height="48" alt="" aria-hidden="true" />
         <div className="gz-client-text">
           <div className="gz-client-eyebrow">Pilot · Windows 10/11 (64-bit)</div>
           <h2 id="gz-client-title">{APP_NAME}</h2>
