@@ -5,7 +5,7 @@ from fastapi import FastAPI, APIRouter, HTTPException, Header, Cookie, Request, 
 from fastapi.responses import Response as FastAPIResponse, PlainTextResponse, FileResponse, RedirectResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
 import hashlib
@@ -4431,7 +4431,8 @@ async def gamezone_session_status(code: str):
         rate = float(inst.get("hourly_price") or 0) or 1
         out["minutes_left"] = max(0, int(left / rate * 60))
         out.update(await credit_alert_for(inst["user_id"]))
-        out["topup_url"] = f"{emailer.SITE}/pricing"
+        out["low_credit"] = out["minutes_left"] <= GZ_LOW_CREDIT_MINUTES  # Arcadia 0.2.4+: popup over the stream
+        out["topup_url"] = f"{PLAY_SITE}/credits"
     return out
 
 
@@ -4644,6 +4645,7 @@ GZ_STREAM_PROVIDERS = ("vast", "e2e")
 
 # PG Connect's session API (contract in productify-connect docs/DESIGN.md). The session code is the
 # only credential PG Connect has; pairing state lives in memory for 10 minutes.
+GZ_LOW_CREDIT_MINUTES = 15
 GZ_PAIRINGS = {}  # code -> {"pin", "pair_token", "session_id", "device_name", "at"}
 
 
@@ -4733,6 +4735,124 @@ async def gamezone_events(code: str, data: GzSessionCallInput):
     logger.info(f"gamezone session event {data.event!r} {data.detail[:120]}")
     return JSONResponse(status_code=202, content={"status": "ok"})
 
+
+# ---------- Arcadia sign-in and telemetry (2026-12-07) ----------
+# Arcadia asks players to sign in with their Productify account. Email/password uses /auth/login; Google
+# (and any signed-in browser) uses a hand-off: Arcadia opens play.../arcadia-signin?state=S, the page calls
+# /auth/app-code and redirects to productify://signin?code=C&state=S, and Arcadia swaps the one-time code
+# for a token at /auth/app-token. Codes live 5 minutes, work once and are stored only as a hash.
+PLAY_SITE = os.environ.get("PLAY_SITE_URL", "https://play.productifynow.com").rstrip("/")
+APP_CODE_TTL = 300
+APP_TOKEN_RATE: dict = {}  # ip -> [timestamps]
+
+
+class AppCodeInput(BaseModel):
+    state: str = Field(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class AppTokenInput(BaseModel):
+    code: str = Field(min_length=16, max_length=64)
+    state: str = Field(min_length=16, max_length=64)
+
+
+@api.post("/auth/app-code")
+async def auth_app_code(data: AppCodeInput, user=Depends(current_user)):
+    code = secrets.token_urlsafe(24)
+    await db.app_signin_codes.insert_one({
+        "hash": hashlib.sha256(code.encode()).hexdigest(), "state": data.state, "user_id": user["id"],
+        "expires": time.time() + APP_CODE_TTL, "used": False, "created": datetime.now(timezone.utc)})
+    return {"code": code, "redirect": f"productify://signin?code={code}&state={data.state}"}
+
+
+@api.post("/auth/app-token")
+async def auth_app_token(data: AppTokenInput, request: Request):
+    ip = request.client.host if request.client else "?"
+    now = time.time()
+    hits = [t for t in APP_TOKEN_RATE.get(ip, []) if now - t < 600]
+    if len(hits) >= 20:
+        raise HTTPException(429, "Too many sign-in attempts. Wait a few minutes.")
+    APP_TOKEN_RATE[ip] = hits + [now]
+    h = hashlib.sha256(data.code.encode()).hexdigest()
+    res = await db.app_signin_codes.update_one({"hash": h, "used": False}, {"$set": {"used": True}})
+    row = await db.app_signin_codes.find_one({"hash": h}, {"_id": 0})
+    if not getattr(res, "modified_count", 0) or not row or row["expires"] < now \
+            or not secrets.compare_digest(row["state"], data.state):
+        raise HTTPException(400, "That sign-in link has expired. Sign in again from Arcadia.")
+    u = await db.users.find_one({"id": row["user_id"]}, {"_id": 0})
+    if not u or u.get("banned"):
+        raise HTTPException(403, "This account can't sign in.")
+    return {"user": public_user(u), "token": jwt_token(u)}
+
+
+# Telemetry: compact stream samples from Arcadia while a player streams. No keystrokes or screen content,
+# only counters (see the privacy policy). One sample per 20 s per session, at most 2,000 per session.
+GZ_TELEMETRY_EVERY = 20
+GZ_TELEMETRY_MAX = 2000
+GZ_TELEMETRY_BYTES = 4096
+GZ_TELEMETRY_LAST: dict = {}  # instance id -> time of the last accepted sample
+
+
+class GzTelemetryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    session_id: str = Field("", max_length=40)
+    runtime_s: int = Field(0, ge=0, le=7 * 86400)
+    idle_s: int = Field(0, ge=0, le=7 * 86400)          # seconds since the last keyboard/mouse/controller input
+    fps: Optional[float] = Field(None, ge=0, le=1000)
+    bitrate_kbps: Optional[float] = Field(None, ge=0, le=1_000_000)
+    rtt_ms: Optional[float] = Field(None, ge=0, le=60_000)
+    rtt_var_ms: Optional[float] = Field(None, ge=0, le=60_000)
+    decode_ms: Optional[float] = Field(None, ge=0, le=10_000)
+    net_drop_pct: Optional[float] = Field(None, ge=0, le=100)
+    jitter_drop_pct: Optional[float] = Field(None, ge=0, le=100)
+    decoder: str = Field("", max_length=40)
+    codec: str = Field("", max_length=20)
+    resolution: str = Field("", max_length=20)
+    app_version: str = Field("", max_length=20)
+    os: str = Field("", max_length=80)
+
+
+@api.post("/gamezone/sessions/{code}/telemetry")
+async def gamezone_telemetry(code: str, data: GzTelemetryInput, request: Request, user=Depends(current_user)):
+    if int(request.headers.get("content-length") or 0) > GZ_TELEMETRY_BYTES:
+        raise HTTPException(413, "Telemetry sample too large.")
+    code = _norm_code(code)
+    inst = await db.instances.find_one({"join_code": code, "kind": "game"}, {"_id": 0})
+    if not inst:
+        raise HTTPException(404, "unknown session code")
+    if inst.get("user_id") != user["id"] and user.get("role") not in ("admin", "sub-admin"):
+        raise HTTPException(403, "This session belongs to another account.")
+    now = time.time()
+    if now - GZ_TELEMETRY_LAST.get(inst["id"], 0) < GZ_TELEMETRY_EVERY - 2:
+        raise HTTPException(429, "Too many samples.")
+    if int(inst.get("telemetry_count") or 0) >= GZ_TELEMETRY_MAX:
+        return JSONResponse(status_code=202, content={"status": "full"})
+    GZ_TELEMETRY_LAST[inst["id"]] = now
+    sample = {k: v for k, v in data.model_dump().items() if v not in (None, "")}
+    sample["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    await db.gz_telemetry.insert_one({"instance_id": inst["id"], "user_id": user["id"], **sample,
+                                      "created": datetime.now(timezone.utc)})
+    await db.instances.update_one({"id": inst["id"]}, {"$set": {"telemetry_last": sample}, "$inc": {"telemetry_count": 1}})
+    return JSONResponse(status_code=202, content={"status": "ok", "every": GZ_TELEMETRY_EVERY})
+
+
+@api.get("/admin/gamezone/telemetry")
+async def admin_gz_telemetry_sessions(user=Depends(current_user)):
+    """Recent Gamezone sessions that sent Arcadia telemetry, newest first, with their latest sample."""
+    require_admin(user)
+    rows = await db.instances.find({"kind": "game", "telemetry_count": {"$gt": 0}}, {"_id": 0}).to_list(500)
+    rows.sort(key=lambda r: (r.get("telemetry_last") or {}).get("at", ""), reverse=True)
+    return [{"id": r["id"], "join_code": r.get("join_code"), "status": r.get("status"), "user_id": r.get("user_id"),
+             "renter_name": r.get("renter_name", ""), "gpu": r.get("gpu", ""), "location": r.get("location", ""),
+             "test_machine": bool(r.get("test_machine")), "samples": r.get("telemetry_count", 0),
+             "last": r.get("telemetry_last") or {}} for r in rows[:50]]
+
+
+@api.get("/admin/gamezone/telemetry/{instance_id}")
+async def admin_gz_telemetry_samples(instance_id: str, user=Depends(current_user)):
+    require_admin(user)
+    rows = await db.gz_telemetry.find({"instance_id": instance_id}, {"_id": 0, "created": 0}).to_list(GZ_TELEMETRY_MAX)
+    rows.sort(key=lambda r: r.get("at", ""))
+    return rows
 
 # ---------- Gamezone Originals (2026-12-03) ----------
 # Indie games uploaded by developers, reviewed by an admin, rated with likes/dislikes and played through
@@ -7309,6 +7429,9 @@ async def startup():
     await remove_mock_listings()
     try:  # credit history and payments are looked up by user and by Razorpay order (2026-12-07)
         await db.credit_ledger.create_index([("user_id", 1), ("at", -1)])
+        await db.gz_telemetry.create_index("instance_id")
+        await db.gz_telemetry.create_index("created", expireAfterSeconds=365 * 86400)  # privacy policy: 12 months
+        await db.app_signin_codes.create_index("created", expireAfterSeconds=3600)
         await db.payment_transactions.create_index("razorpay_order_id", sparse=True)
         await db.payment_transactions.create_index([("user_id", 1), ("created_at", -1)])
     except Exception as e:

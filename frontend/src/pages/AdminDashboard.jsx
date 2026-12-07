@@ -32,6 +32,7 @@ import DashboardShell, { Stat, Panel, Attention } from "@/components/DashboardSh
 import AdminCleanup from "@/components/AdminCleanup";
 import AdminGpuPrices from "@/components/AdminGpuPrices";
 import AdminGzTestMachines from "@/components/AdminGzTestMachines";
+import AdminGzTelemetry from "@/components/AdminGzTelemetry";
 import AdminPayments from "@/components/AdminPayments";
 import { AdminActivity, AdminOrders, AdminMachines, AdminInstances, AdminLeads } from "@/components/AdminData";
 import { toast } from "sonner";
@@ -1550,6 +1551,7 @@ export default function AdminDashboard() {
             {/* Subtab 3: Live Gaming Fleet Monitor */}
             {gamezoneTab === "sessions" && (
               <div>
+                <AdminGzTelemetry />
                 {sessionsLoading ? (
                   <div style={{ textAlign: "center", padding: 48, color: "var(--muted)" }}>Loading active sessions...</div>
                 ) : activeGameSessions.length === 0 ? (
