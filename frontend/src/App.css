@@ -2408,3 +2408,15 @@ header.topbar,.footer-grid{border:0!important}
 .pay-badge.paid{border-color:var(--ok);color:var(--ok)}
 .pay-plus{color:var(--ok);font-weight:600}
 .pay-minus{color:var(--danger);font-weight:600}
+
+/* Navbar credit chip: live balance on every page (2026-12-09) */
+.nb-credits{display:inline-flex;align-items:center;gap:7px;height:42px;padding:0 12px;background:#1c1d20;color:var(--lime);font:700 14px var(--font-body);font-variant-numeric:tabular-nums;text-decoration:none;position:relative;transition:background-color .2s}
+.nb-credits:hover,.nb-credits:focus-visible{background:#2a2b2f}
+.nb-credits svg{color:#f2f2ee}
+.nb-credits.is-low{color:#ffb86b}
+.nb-credits-live{width:7px;height:7px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 0 rgba(200,240,76,.6);animation:nbLive 1.8s infinite}
+@keyframes nbLive{0%{box-shadow:0 0 0 0 rgba(200,240,76,.55)}70%{box-shadow:0 0 0 7px rgba(200,240,76,0)}100%{box-shadow:0 0 0 0 rgba(200,240,76,0)}}
+@media(prefers-reduced-motion:reduce){.nb-credits-live{animation:none}}
+@media(max-width:600px){.nb-credits{padding:0 9px;font-size:13px;gap:5px}}
+.nb-credits,.nb-account,.nb-user,.nb-user .nb-avatar{flex-shrink:0}
+.nb-user span.nb-initial{display:grid!important}  /* the phone rule ".icon-text span{display:none}" hid the avatar initial too */

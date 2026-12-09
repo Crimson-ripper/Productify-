@@ -1,7 +1,8 @@
 import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
 import { Search, ShoppingBag, UserRound, Menu, X, LogOut, LayoutDashboard, ShieldCheck, Package, Zap, ChevronDown, Wallet } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { api, money } from "@/lib/api";
+import { money } from "@/lib/api";
+import { useCredits } from "@/contexts/CreditsContext";
 import { useCart } from "@/contexts/CartContext";
 import { useEffect, useRef, useState } from "react";
 import { MARKETPLACE_ENABLED } from "@/lib/features";
@@ -50,12 +51,10 @@ export default function Navbar() {
   const accountRef = useRef(null);
   const isAdmin = user && (user.role === "admin" || user.role === "sub-admin");
   const firstName = user?.name ? user.name.split(" ")[0] : "Account";
-  // Credit balance in the account menu; refreshed each time the menu opens.
-  const [credits, setCredits] = useState(null);
-  useEffect(() => {
-    if (!user?.id || !(accountOpen || menuOpen)) return;
-    api.get("/credits/balance").then((r) => setCredits(r.data?.compute_credits ?? 0)).catch(() => {});
-  }, [user?.id, accountOpen, menuOpen]);
+  // Live credit balance (shared, refreshed in CreditsContext): navbar chip and account menu.
+  const { live: credits, running, refreshCredits } = useCredits();
+  useEffect(() => { if (accountOpen || menuOpen) refreshCredits(); }, [accountOpen, menuOpen, refreshCredits]);
+  const lowCredit = credits != null && credits < 1;
   const close = () => setMenuOpen(false);
 
   // Close menus on navigation, Escape, or a click outside.
@@ -131,6 +130,16 @@ export default function Navbar() {
             <Link to="/cart" className="nb-icon nb-bag bag-button" data-testid="cart-button" aria-label={`Bag, ${cart.length} item${cart.length === 1 ? "" : "s"}`}>
               <ShoppingBag size={19} />
               {cart.length > 0 && <b>{cart.length}</b>}
+            </Link>
+          )}
+
+          {user && credits != null && (
+            <Link to="/credits" className={lowCredit ? "nb-credits is-low" : "nb-credits"} data-testid="nav-credits"
+                  aria-label={`Credits: ${money(credits)}${running ? ", a machine is running" : ""}. Open credits`}
+                  title={running ? "Balance after what your running machine has used so far" : "Your credit balance"}>
+              <Wallet size={15} aria-hidden="true" />
+              <span>{money(credits)}</span>
+              {running > 0 && <i className="nb-credits-live" aria-hidden="true" />}
             </Link>
           )}
 

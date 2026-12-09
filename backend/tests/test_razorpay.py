@@ -24,6 +24,7 @@ class _DB:
         self.users = _Coll([{"id": "u1", "name": "Ana", "email": "ana@example.com", "compute_credits": 1.0}])
         self.payment_transactions = _Coll()
         self.credit_ledger = _Coll()
+        self.instances = _Coll()
 
 
 class _Resp:
@@ -157,6 +158,15 @@ class RazorpayTests(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()["compute_credits"]), (200, 6.0), r.text)
         self.assertEqual(self.db.credit_ledger.rows[-1]["label"], "Adjusted by Productify: goodwill")
         self.assertEqual(self.c.get("/api/admin/credits/u1").json()["entries"][0]["delta"], 5.0)
+
+
+    def test_balance_is_live_while_a_machine_runs(self):
+        b = self.c.get("/api/credits/balance").json()
+        self.assertEqual((b["compute_credits"], b["live_credits"], b["running"]), (1.0, 1.0, 0))
+        with mock.patch.object(server, "spendable_credits", mock.AsyncMock(return_value=0.6)):
+            self.db.instances.rows.append({"id": "i1", "user_id": "u1", "status": "running"})
+            b = self.c.get("/api/credits/balance").json()
+        self.assertEqual((b["compute_credits"], b["live_credits"], b["running"]), (1.0, 0.6, 1))
 
 
 if __name__ == "__main__":

@@ -5,19 +5,21 @@ import SEO from "@/components/SEO";
 import CreditPlans from "@/components/CreditPlans";
 import { api, money } from "@/lib/api";
 import { IS_PLAY } from "@/lib/site";
+import { useCredits } from "@/contexts/CreditsContext";
 
 const when = (iso) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // One credit balance for every Productify service (GPU rentals, Gamezone, Originals): buy, see, track (2026-12-07).
 export default function Credits() {
-  const [balance, setBalance] = useState(null);
+  const { live: balance, running, refreshCredits } = useCredits();
   const [freeClaimed, setFreeClaimed] = useState(false);
   const [hist, setHist] = useState(null);
 
   const load = useCallback(() => {
-    api.get("/credits/balance").then((r) => { setBalance(r.data.compute_credits); setFreeClaimed(!!r.data.free_credits_claimed); }).catch(() => setBalance(0));
+    refreshCredits();
+    api.get("/credits/balance").then((r) => setFreeClaimed(!!r.data.free_credits_claimed)).catch(() => {});
     api.get("/credits/history").then((r) => setHist(r.data)).catch(() => setHist({ entries: [], payments: [] }));
-  }, []);
+  }, [refreshCredits]);
   useEffect(() => { load(); }, [load]);
 
   const unpaid = (hist?.payments || []).filter((p) => p.payment_status !== "paid").slice(0, 3);
@@ -29,7 +31,7 @@ export default function Credits() {
         <div className="credits-balance" data-testid="credits-balance">
           <span className="credits-label"><Wallet size={16} aria-hidden="true" /> Your credit balance</span>
           <b>{balance == null ? "…" : money(balance)}</b>
-          <p>One balance for every Productify service: {IS_PLAY ? "Gamezone sessions, Originals and GPU rentals on productifynow.com" : "GPU rentals, and Gamezone sessions and games on play.productifynow.com"}. 1 credit = US$1. Time is charged by the second while a machine runs.</p>
+          <p>One balance for every Productify service: {IS_PLAY ? "Gamezone sessions, Originals and GPU rentals on productifynow.com" : "GPU rentals, and Gamezone sessions and games on play.productifynow.com"}. 1 credit = US$1. Time is charged by the second while a machine runs.{running ? " A machine is running now, so this balance already takes off what it has used." : ""}</p>
         </div>
         <div className="credits-quick">
           <Link to={IS_PLAY ? "/" : "/rentals"} className="primary-button">{IS_PLAY ? "Start playing" : "Rent a GPU"}</Link>
@@ -39,7 +41,7 @@ export default function Credits() {
 
       <section id="credit-packs" className="credits-section">
         <h2>Add credits</h2>
-        <CreditPlans claimed={freeClaimed} onBalance={(b) => { setBalance(b); load(); }} />
+        <CreditPlans claimed={freeClaimed} onBalance={() => load()} />
       </section>
 
       <section className="credits-section">

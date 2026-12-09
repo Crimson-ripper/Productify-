@@ -10,6 +10,7 @@ import { Toaster } from "sonner";
 import "@/App.css";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { CartProvider } from "@/contexts/CartContext";
+import { CreditsProvider } from "@/contexts/CreditsContext";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -202,7 +203,7 @@ export function AppRouter() {
 export function AppProviders({ children }) {
   return (
     <AuthProvider>
-      <CartProvider>{children}</CartProvider>
+      <CreditsProvider><CartProvider>{children}</CartProvider></CreditsProvider>
     </AuthProvider>
   );
 }

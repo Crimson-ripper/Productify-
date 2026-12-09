@@ -5,6 +5,7 @@ import { api, money, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { track } from "@/lib/analytics";
 import { toast } from "sonner";
+import { creditsChanged } from "@/contexts/CreditsContext";
 
 // Fallback copy of the backend's CREDIT_PLANS (GET /credits/plans). 1 credit = US$1.
 const DEFAULT_PLANS = [
@@ -41,6 +42,7 @@ export default function CreditPlans({ claimed, onBalance }) {
       toast.success(`${money(r.data.added)} of free credit added.`);
       track("free_credits_claimed");
       onBalance?.(r.data.compute_credits);
+      creditsChanged();
     } catch (err) {
       if (err?.response?.status === 409) setDone(true);
       toast.error(getErrorMessage(err, "Couldn't add credits"));
@@ -73,6 +75,7 @@ export default function CreditPlans({ claimed, onBalance }) {
             toast.success(`${money(r.data.added)} of credit added.`);
             track("purchase", { plan: plan.id });
             onBalance?.(r.data.compute_credits);
+            creditsChanged();
           } catch (err) {
             toast.error(getErrorMessage(err, "We couldn't confirm the payment. Contact billing@productifynow.com."));
           } finally {

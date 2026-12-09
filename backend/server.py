@@ -6335,8 +6335,11 @@ async def admin_adjust_credits(data: AdminCreditAdjustInput, user=Depends(curren
 @api.get("/credits/balance")
 async def get_credits_balance(user=Depends(current_user)):
     u = await db.users.find_one({"id": user["id"]})
-    return {"compute_credits": float(u.get("compute_credits", 0.0)) if u else 0.0,
-            "free_credits_claimed": bool(u and u.get("free_credits_claimed_at"))}
+    running = len(await db.instances.find({"user_id": user["id"], "status": "running"}, {"_id": 0, "id": 1}).to_list(100))
+    # live = what is spendable right now: running machines are charged when they stop (navbar, 2026-12-09)
+    live = round(await spendable_credits(user["id"]), 4) if running else (float(u.get("compute_credits", 0.0)) if u else 0.0)
+    return {"compute_credits": float(u.get("compute_credits", 0.0)) if u else 0.0, "live_credits": live,
+            "running": running, "free_credits_claimed": bool(u and u.get("free_credits_claimed_at"))}
 
 
 @api.get("/credits/plans")
