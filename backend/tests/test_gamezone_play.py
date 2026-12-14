@@ -179,6 +179,20 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(self.destroyed, [9001])  # destroying the VM wipes it
         self.assertEqual(self.c.post(f"/api/gamezone/sessions/{code}/connect", json={"wireguard_public_key": KEY}).status_code, 410)
 
+    def test_history_lists_sessions_newest_first(self):
+        self.assertEqual(self.c.get("/api/gamezone/play/history").json()["sessions"], [])
+        s = self.start().json()
+        self.run_spawned()
+        h = self.c.get("/api/gamezone/play/history").json()["sessions"]
+        self.assertEqual([(x["id"], x["status"]) for x in h], [(s["id"], "running")])
+        self.assertEqual(h[0]["join_code"], s["join_code"])  # shown while it runs
+        self.assertNotIn("logs", h[0])
+        self.c.post(f"/api/gamezone/play/{s['id']}/end")
+        h = self.c.get("/api/gamezone/play/history").json()["sessions"]
+        self.assertEqual(h[0]["status"], "terminated")
+        self.assertIsNone(h[0]["join_code"])  # ended sessions don't expose their code
+        self.assertIn("player_cost", h[0])
+
     def test_steam_launcher(self):
         s = self.start("steam").json()
         self.run_spawned()

@@ -4402,6 +4402,23 @@ async def gamezone_play_current(user=Depends(current_user)):
     return {"session": view}
 
 
+
+@api.get("/gamezone/play/history")
+async def gamezone_play_history(user=Depends(current_user)):
+    """The player's Gamezone sessions, newest first (up to 50), for the play site's "My sessions" page.
+    `player_cost` is what the player paid (an Original's free minutes are left out); join codes only while running."""
+    rows = await db.instances.find({"user_id": user["id"], "kind": "game", "test_machine": {"$ne": True}},
+                                   {"_id": 0}).sort("created_at", -1).to_list(50)
+    out = []
+    for inst in rows:
+        v = _play_view(inst)
+        v.pop("logs", None)
+        if inst.get("status") != "running":
+            v["join_code"] = None
+        v["player_cost"] = round(_player_live_cost(inst, v["cost"]), 4)
+        out.append(v)
+    return {"sessions": out}
+
 async def credit_alert_for(user_id: str) -> dict:
     """Grace-period state of a renter's running instances ({} when there is none)."""
     now = datetime.now(timezone.utc)

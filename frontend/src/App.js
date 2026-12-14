@@ -15,6 +15,12 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ComputeApp, { isConsolePath } from "@/components/ComputeApp";
 import ComputeHome from "@/pages/ComputeHome";
+import GamezoneApp, { isGamezoneAppPath } from "@/components/GamezoneApp";
+import GzHome from "@/pages/play/GzHome";
+import GzPlay from "@/pages/play/GzPlay";
+import GzArcadia from "@/pages/play/GzArcadia";
+import GzSessions from "@/pages/play/GzSessions";
+import GzHelp from "@/pages/play/GzHelp";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AuthCallback from "@/components/AuthCallback";
 import Home from "@/pages/Home";
@@ -84,19 +90,27 @@ const playRoutes = (
   <>
     <Route path="/" element={<Gamezone />} />
     <Route path="/gamezone" element={<Navigate to="/" replace />} />
-    <Route path="/games" element={<GameGuides />} />
-    <Route path="/games/:slug" element={<GameGuide />} />
-    <Route path="/originals" element={<Originals />} />
     <Route path="/originals/studio" element={<ProtectedRoute><OriginalsStudio /></ProtectedRoute>} />
     <Route path="/originals/review" element={<ProtectedRoute><OriginalsReview /></ProtectedRoute>} />
-    <Route path="/originals/:slug" element={<OriginalGame />} />
     <Route path="/gamezone/select-host/:gameId" element={<ProtectedRoute><GameHostSelect /></ProtectedRoute>} />
     <Route path="/gamezone/session/:id" element={<ProtectedRoute><GameSession /></ProtectedRoute>} />
     <Route path="/login" element={<Login />} />
     <Route path="/register" element={<Register />} />
     <Route path="/verify-email" element={<VerifyEmail />} />
-    <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-          <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
+    {/* Gamezone app: "Start playing" opens this frame (sidebar); the landing page at "/" stays for visitors. */}
+    <Route element={<GamezoneApp />}>
+      <Route path="/app" element={<GzHome />} />
+      <Route path="/play" element={<GzPlay />} />
+      <Route path="/arcadia" element={<GzArcadia />} />
+      <Route path="/sessions" element={<ProtectedRoute><GzSessions /></ProtectedRoute>} />
+      <Route path="/help" element={<GzHelp />} />
+      <Route path="/games" element={<GameGuides />} />
+      <Route path="/games/:slug" element={<GameGuide />} />
+      <Route path="/originals" element={<Originals />} />
+      <Route path="/originals/:slug" element={<OriginalGame />} />
+      <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
+      <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+    </Route>
           <Route path="/arcadia-signin" element={<ProtectedRoute><ArcadiaSignIn /></ProtectedRoute>} />
     <Route path="/instances" element={<ProtectedRoute><MyInstances /></ProtectedRoute>} />
     <Route path="/instances/:id" element={<ProtectedRoute><InstanceDetail /></ProtectedRoute>} />
@@ -196,7 +210,7 @@ export function AppRouter() {
           </>)}
         </Routes>
       </main>
-      {!(isConsolePath(location.pathname) && !IS_PLAY) && <Footer />}
+      {!(IS_PLAY ? isGamezoneAppPath(location.pathname) : isConsolePath(location.pathname)) && <Footer />}
       <CookieBanner />
       <PolicyBumpModal />
       <CreditGraceAlert />

@@ -89,7 +89,7 @@ export default function GamezonePlay({ downloadUrl }) {
   if (enabled === false || enabled === null) return null;
 
   const start = async () => {
-    if (!user) { navigate("/login", { state: { from: { pathname: "/gamezone" } } }); return; }
+    if (!user) { navigate("/login", { state: { from: { pathname: IS_PLAY ? "/play" : "/gamezone" } } }); return; }
     if (!offerId) return;
     setBusy(true);
     try {

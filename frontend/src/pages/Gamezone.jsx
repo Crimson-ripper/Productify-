@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Gamepad2, Play, Upload, Lock, ShieldCheck, Search, Cpu, X, ArrowRight } from "lucide-react";
 import { api, money, getErrorMessage } from "@/lib/api";
 import { PLACEHOLDER_IMG, imgFallback } from "@/lib/image";
@@ -8,36 +8,14 @@ import SEO from "@/components/SEO";
 import { GZ_NAME, GZ_TAGLINE, APP_NAME, IS_PLAY } from "@/lib/site";
 import GamePackageUploader from "@/components/GamePackageUploader";
 import GamezonePlay from "@/components/GamezonePlay";
+import ArcadiaCard from "@/components/ArcadiaCard";
+import { ARCADIA_DOWNLOAD_URL, HOW_IT_WORKS, GZ_FAQ } from "@/lib/gamezone";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
 
-// Arcadia (called PG Connect up to 0.2.1): GPLv3 fork of Moonlight, published on GitHub Releases
-// like Productify Node. Direct file link so the browser downloads instead of opening GitHub.
 // Game library, game submissions and private game uploads are hidden until Productify can publish
 // indie games (2026-11-21). Players bring their own Steam/Epic games via the play panel above.
 const SHOW_GAME_LIBRARY = false;
-
-const PG_CONNECT_DOWNLOAD_URL = "https://github.com/Crimson-ripper/PG-Connect/releases/download/pfy-v0.2.3/Arcadia-Setup-0.2.3-x64.msi";
-
-// Play site only (2026-12-06, from the gamezone-brand preview): how it works and the FAQ.
-const HOW_IT_WORKS = [
-  [`Download ${APP_NAME}`, "Install our free streaming app on your Windows 10/11 PC."],
-  ["Pick a machine", "Choose a gaming PC near you. Closer machines mean less delay."],
-  ["Press Play", `We set the machine up for you in about 5–10 minutes, then ${APP_NAME} connects to it.`],
-  ["Sign in and play", "Choose Steam or Epic Games, sign in to your own account and play the games you own. Or pick a Gamezone Original."],
-  ["End the session", "Billing stops and the machine is deleted with everything on it. Your progress stays in Steam's or Epic's cloud saves."],
-];
-
-const GZ_FAQ = [
-  ["Which games can I play?", "Games you own on Steam or the Epic Games Store, plus Gamezone Originals made by independent developers. We don't sell or include Steam or Epic games: you sign in to your own account. Some online games may not allow playing from a cloud PC."],
-  ["What do I need?", `A Windows 10 or 11 (64-bit) PC with the ${APP_NAME} app, a controller or keyboard and mouse, and a fast, stable internet connection. A wired connection or 5 GHz Wi-Fi works best.`],
-  ["How much does it cost?", "Each machine shows its price per hour. You're billed per minute from your credits, only while the machine is ready for you. Prices in your currency are approximate; credits are charged in US dollars."],
-  ["What if my credit runs low?", "We warn you with a popup and an email before it runs out. When your credit reaches zero, the session ends."],
-  ["Is my Steam or Epic account safe?", "You sign in yourself on a machine that only you are using. When the session ends, the machine is deleted with everything on it, including your sign-in."],
-  ["What happens to my saved games?", "Your progress is kept through Steam's and Epic's cloud saves, so you can carry on next time on any machine."],
-  ["How long does it take to start?", "Usually about 5–10 minutes while we prepare the machine. You're not charged during setup."],
-  ["Can I play on a Mac or phone?", `Not yet. ${APP_NAME} is available for Windows 10/11 PCs only for now.`],
-];
 
 export default function Gamezone() {
   const { user } = useAuth();
@@ -314,7 +292,7 @@ export default function Gamezone() {
             the session runs.
           </p>
           <div className="hero-actions">
-            <a href="#gz-play" className="primary-button" onClick={() => track("cta_click", { cta_name: "gz_hero_start" })}>Start playing <ArrowRight size={17} /></a>
+            <Link to="/app" className="primary-button" onClick={() => track("cta_click", { cta_name: "gz_hero_start" })}>Start playing <ArrowRight size={17} /></Link>
             <a href="#gz-how" className="text-button">How it works</a>
           </div>
           <p className="gz-req">Works on Windows 10/11 (64-bit) PCs. Mac and phone apps aren't available yet.</p>
@@ -329,32 +307,10 @@ export default function Gamezone() {
         </>)}
       </section>
 
-      <section className="gz-client-wrap" aria-labelledby="gz-client-title">
-        <div className="gz-client">
-        <img className="gz-client-mark gz-client-logo" src="/img/arcadia.svg" width="48" height="48" alt="" aria-hidden="true" />
-        <div className="gz-client-text">
-          <div className="gz-client-eyebrow">Pilot · Windows 10/11 (64-bit)</div>
-          <h2 id="gz-client-title">{APP_NAME}</h2>
-          <p>
-            Our game-streaming app for {GZ_NAME} sessions (formerly PG Connect). Gamezone is in a closed pilot: you need a
-            session code from Productify to connect, and it is not open to the public yet.
-          </p>
-        </div>
-        <div className="gz-client-actions">
-          <a
-            className="primary-button"
-            href={PG_CONNECT_DOWNLOAD_URL}
-            download
-            onClick={() => track("cta_click", { cta_name: "pg_connect_download" })}
-          >
-            Download for Windows
-          </a>
-        </div>
-        </div>
-      </section>
+      <ArcadiaCard guide={IS_PLAY} />
 
       {IS_PLAY ? (<>
-        <div id="gz-play" className="gz-anchor"><GamezonePlay downloadUrl={PG_CONNECT_DOWNLOAD_URL} /></div>
+        <div id="gz-play" className="gz-anchor"><GamezonePlay downloadUrl={ARCADIA_DOWNLOAD_URL} /></div>
 
         <section className="lp-section gz-info gz-anchor" id="gz-how" aria-labelledby="gz-how-title">
           <h2 id="gz-how-title">How it works</h2>
@@ -369,7 +325,7 @@ export default function Gamezone() {
             {GZ_FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
           </div>
         </section>
-      </>) : <GamezonePlay downloadUrl={PG_CONNECT_DOWNLOAD_URL} />}
+      </>) : <GamezonePlay downloadUrl={ARCADIA_DOWNLOAD_URL} />}
 
       {SHOW_GAME_LIBRARY && (<>
       <nav className="gz-tabs" aria-label="Gamezone sections">

@@ -164,7 +164,9 @@ export default function Navbar() {
                 <Link to="/credits" role="menuitem" data-testid="menu-credits-link"><Wallet size={15} /> Credits{credits != null && <b className="nb-menu-credit">{money(credits)}</b>}</Link>
                 {MARKETPLACE_ENABLED && <Link to="/orders" role="menuitem" data-testid="menu-orders-link"><ShoppingBag size={15} /> Orders</Link>}
                 {!IS_PLAY && <Link to="/compute" role="menuitem" data-testid="menu-console-link"><Cpu size={15} /> GPU console</Link>}
-                <Link to="/instances" role="menuitem" data-testid="menu-instances-link"><Zap size={15} /> My instances</Link>
+                {IS_PLAY
+                  ? <Link to="/sessions" role="menuitem" data-testid="menu-sessions-link"><Zap size={15} /> My sessions</Link>
+                  : <Link to="/instances" role="menuitem" data-testid="menu-instances-link"><Zap size={15} /> My instances</Link>}
                 {!IS_PLAY && (isAdmin ? (
                   <Link to="/dashboard" role="menuitem" className="menu-admin" data-testid="menu-admin-link"><ShieldCheck size={15} /> Admin console</Link>
                 ) : (
@@ -208,7 +210,7 @@ export default function Navbar() {
               <Link to="/credits" onClick={close}>Credits{credits != null ? ` · ${money(credits)}` : ""}</Link>
               {MARKETPLACE_ENABLED && <Link to="/orders" onClick={close}>Orders</Link>}
               {!IS_PLAY && <Link to="/compute" onClick={close}>GPU console</Link>}
-              <Link to="/instances" onClick={close}>My instances</Link>
+              {IS_PLAY ? <Link to="/sessions" onClick={close}>My sessions</Link> : <Link to="/instances" onClick={close}>My instances</Link>}
               {!IS_PLAY && <Link to="/dashboard" onClick={close} className={isAdmin ? "menu-admin" : undefined}>{isAdmin ? "Admin console" : "Dashboard"}</Link>}
               {!IS_PLAY && <Link to="/seller-studio" onClick={close}>Seller studio</Link>}
               <button onClick={() => { logout(); close(); navigate("/"); }}>Sign out</button>
