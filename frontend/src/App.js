@@ -8,7 +8,7 @@ import { track } from "@/lib/analytics";
 import { IS_PLAY, MAIN_URL, PLAY_URL } from "@/lib/site";
 import { Toaster } from "sonner";
 import "@/App.css";
-import { AuthProvider } from "@/contexts/AuthContext";
+import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { CartProvider } from "@/contexts/CartContext";
 import { CreditsProvider } from "@/contexts/CreditsContext";
 import Navbar from "@/components/Navbar";
@@ -84,11 +84,23 @@ function GoTo({ base }) {
   return null;
 }
 
+// play.productifynow.com home (2026-12-14): signed-in players go straight to the Gamezone app (/app);
+// visitors see the landing page. With a saved sign-in we wait for /auth/me instead of flashing the landing page.
+function PlayHome() {
+  const { user, loading } = useAuth();
+  const { search } = useLocation();
+  let saved = false;
+  try { saved = !!localStorage.getItem("productify-token"); } catch { /* storage blocked: treat as signed out */ }
+  if (user) return <Navigate to={{ pathname: "/app", search }} replace />;
+  if (loading && saved) return <div className="loading-screen"><span /><p>Loading…</p></div>;
+  return <Gamezone />;
+}
+
 // play.productifynow.com: Gamezone is the home page; sign-in, sessions, payments and the legal
 // pages work here too; every other path is a main-site page.
 const playRoutes = (
   <>
-    <Route path="/" element={<Gamezone />} />
+    <Route path="/" element={<PlayHome />} />
     <Route path="/gamezone" element={<Navigate to="/" replace />} />
     <Route path="/originals/studio" element={<ProtectedRoute><OriginalsStudio /></ProtectedRoute>} />
     <Route path="/originals/review" element={<ProtectedRoute><OriginalsReview /></ProtectedRoute>} />
