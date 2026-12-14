@@ -162,6 +162,7 @@ export default function MyInstances() {
               return (
                 <div
                   key={inst.id}
+                  className="mi-card"
                   onClick={() => navigate(`/instances/${inst.id}`)}
                   style={{
                     background: "#ffffff",

@@ -6,6 +6,7 @@ import CreditPlans from "@/components/CreditPlans";
 import { api, money } from "@/lib/api";
 import { IS_PLAY } from "@/lib/site";
 import { useCredits } from "@/contexts/CreditsContext";
+import { runtime } from "@/lib/compute";
 
 const when = (iso) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -14,11 +15,13 @@ export default function Credits() {
   const { live: balance, running, refreshCredits } = useCredits();
   const [freeClaimed, setFreeClaimed] = useState(false);
   const [hist, setHist] = useState(null);
+  const [sessions, setSessions] = useState(null);   // GPU instances, newest first (main site: Credits & usage)
 
   const load = useCallback(() => {
     refreshCredits();
     api.get("/credits/balance").then((r) => setFreeClaimed(!!r.data.free_credits_claimed)).catch(() => {});
     api.get("/credits/history").then((r) => setHist(r.data)).catch(() => setHist({ entries: [], payments: [] }));
+    if (!IS_PLAY) api.get("/instances").then((r) => setSessions(r.data)).catch(() => setSessions([]));
   }, [refreshCredits]);
   useEffect(() => { load(); }, [load]);
 
@@ -43,6 +46,32 @@ export default function Credits() {
         <h2>Add credits</h2>
         <CreditPlans claimed={freeClaimed} onBalance={() => load()} />
       </section>
+
+      {!IS_PLAY && (
+        <section className="credits-section" data-testid="usage-sessions">
+          <h2>Usage by instance</h2>
+          {!sessions ? <p className="credits-note">Loading…</p> : sessions.length === 0 ? (
+            <p className="credits-note">No instances yet. Each machine you start will be listed here with its run time and cost.</p>
+          ) : (
+            <div className="dash-table-wrap">
+              <table className="dash-table usage-table">
+                <thead><tr><th>Instance</th><th>Started</th><th>Status</th><th className="num">Run time</th><th className="num">Cost</th></tr></thead>
+                <tbody>
+                  {sessions.slice(0, 25).map((s) => (
+                    <tr key={s.id}>
+                      <td><Link to={`/instances/${s.id}`}><b>{s.template_name || "Container"}</b></Link><small>{s.gpu || s.rental_title} · {money(s.hourly_price)}/hour</small></td>
+                      <td>{s.created_at ? when(s.created_at) : "—"}</td>
+                      <td><span className={s.status === "running" ? "dash-pill ok" : "dash-pill muted"}>{s.status}</span></td>
+                      <td className="num">{runtime(s.live_runtime_seconds || 0)}</td>
+                      <td className="num">{money(s.live_cost || 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="credits-section">
         <h2>History</h2>

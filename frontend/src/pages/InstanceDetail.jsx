@@ -377,7 +377,7 @@ export default function InstanceDetail() {
               <TemplateIcon id={instance.template_id} size={22} />
             </div>
             <div>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <div className="ixd-title" style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <h1 style={{ margin: 0, fontSize: "1.5rem", fontWeight: 800, fontFamily: "var(--font-heading, sans-serif)", letterSpacing: "-0.03em" }}>
                   {instance.template_name}
                 </h1>
@@ -657,7 +657,7 @@ export default function InstanceDetail() {
         {/* Tabbed Interactive Console Area */}
         <div style={{ background: "var(--ix-card)", borderRadius: 0, border: "0", overflow: "hidden" }}>
           {/* Tab Selector */}
-          <div style={{ display: "flex", borderBottom: "2px solid var(--ix-bk)", background: "var(--ix-card2)" }}>
+          <div className="ixd-tabs" style={{ display: "flex", borderBottom: "2px solid var(--ix-bk)", background: "var(--ix-card2)" }}>
             <button
               type="button"
               onClick={() => setActiveTab("terminal")}

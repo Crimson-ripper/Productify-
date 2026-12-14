@@ -9,6 +9,8 @@ import NotifyButton from "@/components/NotifyButton";
 import GpuOnDemand from "@/components/GpuOnDemand";
 import NearbyMachines from "@/components/NearbyMachines";
 import CreditBalance from "@/components/CreditBalance";
+import LaunchPanel from "@/components/LaunchPanel";
+import { useAuth } from "@/contexts/AuthContext";
 
 const REFRESH_MS = 30_000;
 const STATUS_ORDER = { available: 0, in_use: 1, paused: 2, not_ready: 3, offline: 4 };
@@ -32,6 +34,9 @@ export default function Rentals() {
   const [updated, setUpdated] = useState(null);
   const [localQ, setLocalQ] = useState(q);
   const timer = useRef(null);
+  const { user } = useAuth();
+  const [launching, setLaunching] = useState(null);   // machine whose launch panel is open
+  const closeLaunch = useCallback(() => setLaunching(null), []);
 
   const load = useCallback((quiet) => {
     if (!quiet) setLoading(true);
@@ -148,10 +153,11 @@ export default function Rentals() {
           </div>
         ) : (
           <div className="rental-grid">
-            {shown.map((r) => <RentalCard key={r.id} r={r} />)}
+            {shown.map((r) => <RentalCard key={r.id} r={r} onLaunch={user ? setLaunching : undefined} />)}
           </div>
         )}
       </section>
+      {launching && <LaunchPanel rental={launching} onClose={closeLaunch} />}
     </>
   );
 }

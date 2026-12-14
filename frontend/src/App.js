@@ -13,6 +13,8 @@ import { CartProvider } from "@/contexts/CartContext";
 import { CreditsProvider } from "@/contexts/CreditsContext";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import ComputeApp, { isConsolePath } from "@/components/ComputeApp";
+import ComputeHome from "@/pages/ComputeHome";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AuthCallback from "@/components/AuthCallback";
 import Home from "@/pages/Home";
@@ -150,7 +152,6 @@ export function AppRouter() {
           <Route path="/faq" element={<Faq />} />
           <Route path="/creator-studio" element={<CreatorStudio />} />
           <Route path="/shop" element={market(<Shop />)} />
-          <Route path="/rentals" element={<Rentals />} />
           <Route path="/gamezone" element={PLAY_URL ? <GoTo base={PLAY_URL} /> : <Gamezone />} />
           <Route path="/gamezone/select-host/:gameId" element={<ProtectedRoute><GameHostSelect /></ProtectedRoute>} />
           <Route path="/gamezone/session/:id" element={<ProtectedRoute><GameSession /></ProtectedRoute>} />
@@ -167,12 +168,17 @@ export function AppRouter() {
           <Route path="/login" element={<Login />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/register" element={<Register />} />
-          <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-          <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
           <Route path="/arcadia-signin" element={<ProtectedRoute><ArcadiaSignIn /></ProtectedRoute>} />
           <Route path="/orders" element={market(<ProtectedRoute><Orders /></ProtectedRoute>)} />
-          <Route path="/instances" element={<ProtectedRoute><MyInstances /></ProtectedRoute>} />
-          <Route path="/instances/:id" element={<ProtectedRoute><InstanceDetail /></ProtectedRoute>} />
+          {/* GPU console: one app frame (sidebar) around the compute pages, same URLs as before. */}
+          <Route element={<ComputeApp />}>
+            <Route path="/compute" element={<ProtectedRoute><ComputeHome /></ProtectedRoute>} />
+            <Route path="/rentals" element={<Rentals />} />
+            <Route path="/instances" element={<ProtectedRoute><MyInstances /></ProtectedRoute>} />
+            <Route path="/instances/:id" element={<ProtectedRoute><InstanceDetail /></ProtectedRoute>} />
+            <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
+            <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+          </Route>
           <Route path="/dashboard" element={<ProtectedRoute><DashboardHome /></ProtectedRoute>} />
           <Route path="/seller/onboarding" element={<SellerOnboarding />} />
           <Route path="/become-seller" element={<SellerOnboarding />} />
@@ -190,7 +196,7 @@ export function AppRouter() {
           </>)}
         </Routes>
       </main>
-      <Footer />
+      {!(isConsolePath(location.pathname) && !IS_PLAY) && <Footer />}
       <CookieBanner />
       <PolicyBumpModal />
       <CreditGraceAlert />

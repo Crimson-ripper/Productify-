@@ -4,6 +4,7 @@ import { Zap, HardDrive, CheckCircle2, Loader2, Wallet, ArrowRight } from "lucid
 import { api, money, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { DEFAULT_TEMPLATES } from "@/lib/templates";
+import { DISK_PRICE_PER_GB_HOUR, MIN_CREDITS_TO_LAUNCH } from "@/lib/compute";
 import SEO from "@/components/SEO";
 import TemplateIcon from "@/components/TemplateIcon";
 import CreditPlans from "@/components/CreditPlans";
@@ -55,15 +56,15 @@ export default function GpuRentalSpace() {
   }
 
   const basePrice = Number(rental.price) || 0;
-  const diskCostPerHour = diskSize * 0.0002;
+  const diskCostPerHour = diskSize * DISK_PRICE_PER_GB_HOUR;
   const totalPerHour = basePrice + diskCostPerHour;
   const hoursCovered = totalPerHour > 0 ? (credits / totalPerHour).toFixed(1) : "0.0";
   const avail = availabilityOf(rental);
-  const canLaunch = avail === "available" && credits >= 0.5;
+  const canLaunch = avail === "available" && credits >= MIN_CREDITS_TO_LAUNCH;
 
   const launch = async () => {
     if (avail !== "available") return toast.error(UNAVAILABLE_REASON[avail]);
-    if (credits < 0.5) return toast.error("You need compute credits to start an instance.");
+    if (credits < MIN_CREDITS_TO_LAUNCH) return toast.error("You need compute credits to start an instance.");
     setLaunching(true);
     try {
       const res = await api.post("/instances/deploy", { rental_id: rental.id, template_id: selectedTemplate, disk_size_gb: Number(diskSize) });
