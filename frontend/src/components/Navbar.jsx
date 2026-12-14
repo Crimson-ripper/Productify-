@@ -15,7 +15,6 @@ const NAV = IS_PLAY ? [
   { to: "/originals", label: "Originals", testid: "nav-originals-link" },
 ] : [
   { to: "/rent-compute", label: "Rent compute", testid: "nav-rent-compute-link" },
-  { to: "/rentals", label: "GPU rentals", testid: "nav-rentals-link" },
   { to: "/earn-with-hardware", label: "Earn with hardware", testid: "nav-earn-link" },
 ];
 // On the play site this column links back to Productify. On the main site Gamezone sits in the
@@ -28,8 +27,9 @@ const MARKET = IS_PLAY ? [
     { to: "/sell", label: "Sell", testid: "nav-sell-link" },
   ] : []),
 ];
-// "Services" dropdown (main site only): Gamezone and Creator Studio.
+// "Services" dropdown (main site only): GPU rentals (moved here from the top bar, 2026-12-14), Gamezone and Creator Studio.
 const SERVICES = IS_PLAY ? [] : [
+  { to: "/rentals", label: "GPU rentals", note: "Rent a GPU by the hour", testid: "nav-rentals-link" },
   { ...(PLAY_URL ? { href: PLAY_URL } : { to: "/gamezone" }), label: "Gamezone", note: "Play your own games on a cloud GPU", testid: "nav-gamezone-link" },
   { to: "/creator-studio", label: "Creator Studio", note: "AI animated video · coming soon", testid: "nav-creator-studio-link" },
 ];
