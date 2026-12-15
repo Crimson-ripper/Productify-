@@ -31,7 +31,11 @@ import Apply from "@/pages/Apply";
 import Pricing from "@/pages/Pricing";
 import Security from "@/pages/Security";
 import Faq from "@/pages/Faq";
-import CreatorStudio from "@/pages/CreatorStudio";
+import CreatorApp, { isCreatorPath } from "@/components/CreatorApp";
+import CsStudio from "@/pages/creator/CsStudio";
+import CsLab from "@/pages/creator/CsLab";
+import CsOutputs from "@/pages/creator/CsOutputs";
+import CsElements from "@/pages/creator/CsElements";
 import Shop from "@/pages/Shop";
 import Rentals from "@/pages/Rentals";
 import ProductDetail from "@/pages/ProductDetail";
@@ -179,7 +183,15 @@ export function AppRouter() {
           <Route path="/pricing" element={<Pricing />} />
           <Route path="/security" element={<Security />} />
           <Route path="/faq" element={<Faq />} />
-          <Route path="/creator-studio" element={<CreatorStudio />} />
+          {/* Creator Studio dashboard (2026-12-15): same app frame as the GPU console. */}
+          <Route element={<CreatorApp />}>
+            <Route path="/creator-studio" element={<CsStudio />} />
+            <Route path="/creator-studio/lab" element={<CsLab />} />
+            <Route path="/creator-studio/generations" element={<CsOutputs key="all" />} />
+            <Route path="/creator-studio/favourites" element={<CsOutputs initial="fav" key="fav" />} />
+            <Route path="/creator-studio/elements" element={<CsElements />} />
+            <Route path="/creator-studio/outputs" element={<Navigate to="/creator-studio/generations" replace />} />
+          </Route>
           <Route path="/shop" element={market(<Shop />)} />
           <Route path="/gamezone" element={PLAY_URL ? <GoTo base={PLAY_URL} /> : <Gamezone />} />
           <Route path="/gamezone/select-host/:gameId" element={<ProtectedRoute><GameHostSelect /></ProtectedRoute>} />
@@ -225,7 +237,7 @@ export function AppRouter() {
           </>)}
         </Routes>
       </main>
-      {!(IS_PLAY ? isGamezoneAppPath(location.pathname) : isConsolePath(location.pathname)) && <Footer />}
+      {!(IS_PLAY ? isGamezoneAppPath(location.pathname) : isConsolePath(location.pathname) || isCreatorPath(location.pathname)) && <Footer />}
       <CookieBanner />
       <PolicyBumpModal />
       <CreditGraceAlert />

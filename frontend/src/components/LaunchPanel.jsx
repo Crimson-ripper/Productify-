@@ -10,7 +10,7 @@ import TemplateIcon from "@/components/TemplateIcon";
 import Availability, { availabilityOf, UNAVAILABLE_REASON } from "@/components/Availability";
 
 // Console launch panel: start an instance from the Machines list without leaving it (same API as /rentals/reserve/:id).
-export default function LaunchPanel({ rental, onClose }) {
+export default function LaunchPanel({ rental, onClose, onLaunched }) {
   const navigate = useNavigate();
   const { live: credits, refreshCredits } = useCredits();
   const [templates, setTemplates] = useState(DEFAULT_TEMPLATES);
@@ -39,6 +39,7 @@ export default function LaunchPanel({ rental, onClose }) {
     try {
       const res = await api.post("/instances/deploy", { rental_id: rental.id, template_id: tpl, disk_size_gb: Number(disk) });
       toast.success("Container started.");
+      onLaunched?.(res.data.id);
       navigate(`/instances/${res.data.id}`);
     } catch (err) {
       toast.error(getErrorMessage(err, "Couldn't start the instance"));

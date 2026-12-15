@@ -20,11 +20,11 @@ export default function AppFrame({ items, cta, label, testid, signInNote, help =
       <aside className="cx-side" aria-label={label}>
         <Link to={cta.to} className="cx-new" data-testid={`${testid}-cta`}>{cta.icon ? <cta.icon size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />} {cta.label}</Link>
         <nav className="cx-nav">
-          {shown.map(({ to, label: l, icon: Icon, soon, group, also = [] }, i) => [
+          {shown.map(({ to, label: l, icon: Icon, soon, group, exact, also = [] }, i) => [
             group && group !== shown[i - 1]?.group && <span key={`g-${group}`} className="cx-group">{group}</span>,
             soon
             ? <span key={l} className="cx-item is-soon" aria-disabled="true" title="Not available yet"><Icon size={18} aria-hidden="true" /><span>{l}</span><small>Soon</small></span>
-            : <NavLink key={to} to={to} end className={({ isActive }) => (isActive || inPaths([to, ...also].filter((x) => x !== "/"), pathname) ? "cx-item active" : "cx-item")}>
+            : <NavLink key={to} to={to} end className={({ isActive }) => (isActive || (!exact && inPaths([to, ...also].filter((x) => x !== "/"), pathname)) ? "cx-item active" : "cx-item")}>
                 <Icon size={18} aria-hidden="true" /><span>{l}</span>
               </NavLink>])}
         </nav>
