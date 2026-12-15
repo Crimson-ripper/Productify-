@@ -563,7 +563,7 @@ export default function InstanceDetail() {
         {/* Quick Connection Bar */}
         <div
           style={{
-            background: "#181a1b",
+            background: "var(--term-bg2, #181a1b)",
             color: "#f3f4f6",
             borderRadius: 0,
             padding: "20px 24px",
@@ -721,7 +721,7 @@ export default function InstanceDetail() {
 
           {/* TAB 1: Terminal & Interactive Container Shell */}
           {activeTab === "terminal" && (
-            <div className="ix-code" style={{ background: "#0c0e12", color: "#e2e8f0", padding: "20px", fontFamily: "ui-monospace, Consolas, 'Courier New', monospace", fontSize: "0.82rem", lineHeight: 1.6, minHeight: "440px" }}>
+            <div className="ix-code" style={{ background: "var(--term-bg, #0c0e12)", color: "#e2e8f0", padding: "20px", fontFamily: "ui-monospace, Consolas, 'Courier New', monospace", fontSize: "0.82rem", lineHeight: 1.6, minHeight: "440px" }}>
               {/* Header Bar */}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #1e2430", paddingBottom: "10px", marginBottom: "14px", flexWrap: "wrap", gap: "8px" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--ix-fg2)", fontSize: "0.78rem" }}>
@@ -732,7 +732,7 @@ export default function InstanceDetail() {
                   <button
                     type="button"
                     onClick={() => setTerminalLines([])}
-                    style={{ background: "#1a1f2c", color: "var(--ix-fg2)", border: "1px solid #2d3748", borderRadius: 0, padding: "4px 8px", fontSize: "0.72rem", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                    style={{ background: "var(--term-bg2, #1a1f2c)", color: "var(--ix-fg2)", border: "1px solid #2d3748", borderRadius: 0, padding: "4px 8px", fontSize: "0.72rem", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
                     title="Clear terminal output"
                   >
                     <Trash2 size={12} /> Clear
@@ -816,7 +816,7 @@ export default function InstanceDetail() {
                     disabled={termExecuting || instance.status !== "running"}
                     onClick={() => handleRunCommand(chipCmd)}
                     style={{
-                      background: "#18202f",
+                      background: "var(--term-bg2, #18202f)",
                       border: "1px solid #283548",
                       borderRadius: 0,
                       color: "#93c5fd",
@@ -837,7 +837,7 @@ export default function InstanceDetail() {
                   display: "flex",
                   alignItems: "center",
                   gap: "10px",
-                  background: "#141820",
+                  background: "var(--term-bg2, #141820)",
                   padding: "8px 12px",
                   borderRadius: 0,
                   border: "1px solid #283346",
@@ -1000,8 +1000,8 @@ export default function InstanceDetail() {
                 </div>
 
                 {/* Code Editor Box */}
-                <div style={{ border: "1px solid #1a1b1d", borderRadius: 0, overflow: "hidden", background: "var(--ink)", marginBottom: "20px" }}>
-                  <div style={{ background: "#1a1b1d", padding: "8px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", color: "var(--ix-fg2)", fontSize: "0.78rem", fontFamily: "var(--font-mono, monospace)" }}>
+                <div style={{ border: "1px solid var(--term-bg2, #1a1b1d)", borderRadius: 0, overflow: "hidden", background: "var(--ink)", marginBottom: "20px" }}>
+                  <div style={{ background: "var(--term-bg2, #1a1b1d)", padding: "8px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", color: "var(--ix-fg2)", fontSize: "0.78rem", fontFamily: "var(--font-mono, monospace)" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                       <span style={{ width: "10px", height: "10px", borderRadius: "50%", background: "var(--danger)", display: "inline-block" }} />
                       <span style={{ width: "10px", height: "10px", borderRadius: "50%", background: "#a56b1a", display: "inline-block" }} />
@@ -1039,7 +1039,7 @@ export default function InstanceDetail() {
                   />
 
                   {/* Editor Actions Footer */}
-                  <div style={{ background: "#1a1b1d", padding: "10px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                  <div style={{ background: "var(--term-bg2, #1a1b1d)", padding: "10px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
                     <div style={{ fontSize: "0.76rem", color: "var(--ix-fg2)" }}>
                       Runs in your container on <b>{instance.gpu}</b>. Code uses the GPU only if it asks for it.
                     </div>
@@ -1072,8 +1072,8 @@ export default function InstanceDetail() {
                 </div>
 
                 {/* Output Console Box */}
-                <div style={{ border: "0", borderRadius: 0, overflow: "hidden", background: "#0a0d12" }}>
-                  <div style={{ background: "#161b22", padding: "10px 16px", borderBottom: "1px solid #21262d", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                <div style={{ border: "0", borderRadius: 0, overflow: "hidden", background: "var(--term-bg, #0a0d12)" }}>
+                  <div style={{ background: "var(--term-bg2, #161b22)", padding: "10px 16px", borderBottom: "1px solid var(--term-line, #21262d)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                       <Terminal size={14} color="var(--ix-ok)" />
                       <span style={{ fontSize: "0.80rem", fontWeight: 700, color: "#f0f6fc", fontFamily: "var(--font-mono, monospace)" }}>
@@ -1093,7 +1093,7 @@ export default function InstanceDetail() {
                               copyToClipboard(codeOutput.stdout || codeOutput.stderr, "console");
                             }
                           }}
-                          style={{ background: "#21262d", border: "1px solid #30363d", color: "#c9d1d9", padding: "3px 8px", borderRadius: "4px", fontSize: "0.72rem", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                          style={{ background: "var(--term-line, #21262d)", border: "1px solid #30363d", color: "#c9d1d9", padding: "3px 8px", borderRadius: "4px", fontSize: "0.72rem", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
                           title="Copy Output"
                         >
                           {copiedField === "console" ? <Check size={12} color="var(--ok)" /> : <Copy size={12} />} Copy
@@ -1101,7 +1101,7 @@ export default function InstanceDetail() {
                         <button
                           type="button"
                           onClick={() => setCodeOutput(null)}
-                          style={{ background: "#21262d", border: "1px solid #30363d", color: "#c9d1d9", padding: "3px 8px", borderRadius: "4px", fontSize: "0.72rem", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                          style={{ background: "var(--term-line, #21262d)", border: "1px solid #30363d", color: "#c9d1d9", padding: "3px 8px", borderRadius: "4px", fontSize: "0.72rem", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
                           title="Clear Output"
                         >
                           <Trash2 size={12} /> Clear

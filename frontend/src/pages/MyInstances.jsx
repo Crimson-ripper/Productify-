@@ -111,6 +111,8 @@ export default function MyInstances() {
               key={item.id}
               type="button"
               onClick={() => setFilter(item.id)}
+              className={filter === item.id ? "mi-tab on" : "mi-tab"}
+              aria-pressed={filter === item.id}
               style={{
                 background: filter === item.id ? "var(--ink, #101112)" : "transparent",
                 color: filter === item.id ? "#ffffff" : "var(--muted, #666)",
