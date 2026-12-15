@@ -95,6 +95,9 @@ export default function GzHome() {
         </section>
       )}
 
+      {/* Getting started is for new players: hidden for good once they have played a session (or every step is done).
+          Signed in: decided after the session history has loaded, so it doesn't flash. */}
+      {next && !played && (!user || hist) && (
       <section className="cxh-panel" aria-labelledby="gza-steps-title">
         <h2 id="gza-steps-title">Getting started {next ? <small className="gza-count">{todo.filter((s) => s.done).length} of {todo.length} done</small> : <small className="gza-count ok">All set</small>}</h2>
         <ol className="gza-steps">
@@ -110,6 +113,7 @@ export default function GzHome() {
           ))}
         </ol>
       </section>
+      )}
 
       {user && (
         <div className="cxh-grid">
