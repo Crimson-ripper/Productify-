@@ -162,6 +162,7 @@ export default function Navbar() {
             {user && accountOpen && (
               <div className="account-menu" data-testid="account-menu" role="menu">
                 <div className="nb-menu-head"><b>{user.name || "Your account"}</b><small>{user.email}</small></div>
+                {IS_PLAY && <Link to="/app" role="menuitem" data-testid="menu-play-dashboard-link"><LayoutDashboard size={15} /> Dashboard</Link>}
                 <Link to="/profile" role="menuitem" data-testid="menu-profile-link"><UserRound size={15} /> Profile</Link>
                 <Link to="/credits" role="menuitem" data-testid="menu-credits-link"><Wallet size={15} /> Credits{credits != null && <b className="nb-menu-credit">{money(credits)}</b>}</Link>
                 {MARKETPLACE_ENABLED && <Link to="/orders" role="menuitem" data-testid="menu-orders-link"><ShoppingBag size={15} /> Orders</Link>}
@@ -208,6 +209,7 @@ export default function Navbar() {
           </>}
           {user ? (
             <>
+              {IS_PLAY && <Link to="/app" onClick={close}>Dashboard</Link>}
               <Link to="/profile" onClick={close}>Profile</Link>
               <Link to="/credits" onClick={close}>Credits{credits != null ? ` · ${money(credits)}` : ""}</Link>
               {MARKETPLACE_ENABLED && <Link to="/orders" onClick={close}>Orders</Link>}

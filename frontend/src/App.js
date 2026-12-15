@@ -84,15 +84,18 @@ function GoTo({ base }) {
   return null;
 }
 
-// play.productifynow.com home (2026-12-14): signed-in players go straight to the Gamezone app (/app);
-// visitors see the landing page. With a saved sign-in we wait for /auth/me instead of flashing the landing page.
+// play.productifynow.com home (2026-12-14): when the site is *opened* at "/", signed-in players go straight to the
+// Gamezone app (/app); visitors see the landing page. Only on that first load (React Router's initial location has
+// key "default"): clicking the logo or "Play" later shows the landing page, so nobody is locked inside /app (2026-12-15).
+// With a saved sign-in we wait for /auth/me instead of flashing the landing page.
 function PlayHome() {
   const { user, loading } = useAuth();
-  const { search } = useLocation();
+  const { search, key } = useLocation();
+  const opened = key === "default";
   let saved = false;
   try { saved = !!localStorage.getItem("productify-token"); } catch { /* storage blocked: treat as signed out */ }
-  if (user) return <Navigate to={{ pathname: "/app", search }} replace />;
-  if (loading && saved) return <div className="loading-screen"><span /><p>Loading…</p></div>;
+  if (opened && user) return <Navigate to={{ pathname: "/app", search }} replace />;
+  if (opened && loading && saved) return <div className="loading-screen"><span /><p>Loading…</p></div>;
   return <Gamezone />;
 }
 
