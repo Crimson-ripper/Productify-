@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { MARKETPLACE_ENABLED } from "@/lib/features";
 import { GZ_NAME, IS_PLAY, MAIN_URL, PLAY_URL } from "@/lib/site";
 import { isConsolePath } from "@/components/ComputeApp";
+import { isGamezoneAppPath } from "@/components/GamezoneApp";
 
 // Compute journey first, then the marketplace.
 const NAV = IS_PLAY ? [
@@ -77,7 +78,7 @@ export default function Navbar() {
   return (
     <>
       {/* GPU console pages get the light (lime-and-white) top bar, 2026-12-15 */}
-      <header className={!IS_PLAY && isConsolePath(pathname) ? "topbar nb nb-light" : "topbar nb"}>
+      <header className={(IS_PLAY ? isGamezoneAppPath(pathname) : isConsolePath(pathname)) ? "topbar nb nb-light" : "topbar nb"}>
         <Link to="/" className="brand" data-testid="brand-link" aria-label={IS_PLAY ? `${GZ_NAME} home` : "Productify home"}>
           <span className="brand-mark">{IS_PLAY ? GZ_NAME[0] : "P"}</span>
           <span>{IS_PLAY ? GZ_NAME.toLowerCase() : "productify"}<span className="brand-dot">.</span></span>
