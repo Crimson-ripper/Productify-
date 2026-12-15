@@ -29,8 +29,8 @@ export const GZ_FAQ = [
 
 // Gamezone app → Help (2026-12-14): problems players hit, in the order they meet them.
 export const GZ_TROUBLE = [
-  ["Windows says \"Windows protected your PC\"", `That's Microsoft Defender SmartScreen. It appears because the ${APP_NAME} installer isn't code-signed yet, not because something was found in it. Click "More info", check the app name is ${ARCADIA_FILE}, then click "Run anyway". The full steps with pictures are on the Get ${APP_NAME} page.`],
-  ["My browser says the file \"isn't commonly downloaded\"", `Edge and Chrome show this for new files that few people have downloaded yet. In Edge open the downloads list, choose "…" next to the file, then "Keep" (and "Keep anyway" if asked). Only do this for ${ARCADIA_FILE} downloaded from this site or our GitHub releases page.`],
+  ["Windows says \"Windows protected your PC\"", `That's Microsoft Defender SmartScreen. It appears because the ${APP_NAME} installer isn't code-signed yet, not because something was found in it. Click "More info", check the app is the ${APP_NAME} launcher, then click "Run anyway". The full steps with pictures are on the Get ${APP_NAME} page.`],
+  ["My browser says the file \"isn't commonly downloaded\"", `Edge and Chrome show this for new files that few people have downloaded yet. In Edge open the downloads list, choose "…" next to the file, then "Keep" (and "Keep anyway" if asked). Only do this for the ${APP_NAME} launcher downloaded from this site.`],
   ["Windows asks \"Do you want to allow this app to make changes to your device?\"", "That's the normal Windows prompt for installing software. It shows \"Unknown publisher\" because the installer isn't signed yet. Click Yes to install."],
   ["Windows Firewall asks about network access", `If Windows Defender Firewall asks whether ${APP_NAME} may use the network, allow it on private networks so it can reach your gaming machine.`],
   ["The session code doesn't work", "Codes only work while the session is running. Check My sessions: if the session ended (for example after 10 minutes without connecting, or when credit ran out), start a new one."],

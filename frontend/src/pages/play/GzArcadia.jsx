@@ -1,11 +1,9 @@
 import { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ShieldAlert, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import SEO from "@/components/SEO";
 import ArcadiaCard from "@/components/ArcadiaCard";
 import { APP_NAME, GZ_NAME } from "@/lib/site";
-import { ARCADIA_FILE, ARCADIA_RELEASES_URL, ARCADIA_VERSION } from "@/lib/gamezone";
 import { markStep } from "@/pages/play/GzHome";
 
 // The Windows SmartScreen dialog, drawn in HTML/CSS (an illustration, not a screenshot of Microsoft's software).
@@ -17,14 +15,14 @@ function SmartScreen({ step }) {
         <b className="ss-title">Windows protected your PC</b>
         <p>Microsoft Defender SmartScreen prevented an unrecognized app from starting. Running this app might put your PC at risk.</p>
         {step === 1 ? <span className="ss-link ss-hit">More info</span> : (
-          <dl className="ss-meta"><div><dt>App:</dt><dd>{ARCADIA_FILE}</dd></div><div><dt>Publisher:</dt><dd>Unknown publisher</dd></div></dl>
+          <dl className="ss-meta"><div><dt>App:</dt><dd>{APP_NAME} launcher</dd></div><div><dt>Publisher:</dt><dd>Unknown publisher</dd></div></dl>
         )}
         <div className="ss-btns">
           {step === 2 && <span className="ss-btn ss-hit">Run anyway</span>}
           <span className="ss-btn">Don't run</span>
         </div>
       </div>
-      <figcaption>{step === 1 ? "1. Click “More info”." : `2. Check the app is ${ARCADIA_FILE}, then click “Run anyway”.`} <small>Illustration, not a screenshot.</small></figcaption>
+      <figcaption>{step === 1 ? "1. Click “More info”." : `2. Check the app is the ${APP_NAME} launcher, then click “Run anyway”.`}</figcaption>
     </figure>
   );
 }
@@ -51,25 +49,21 @@ export default function GzArcadia() {
         <ol className="gzi">
           <li>
             <b>Download the installer</b>
-            <p>Click <i>Download for Windows</i> above. You get <code>{ARCADIA_FILE}</code> (version {ARCADIA_VERSION}) from our <a href={ARCADIA_RELEASES_URL} target="_blank" rel="noreferrer">GitHub releases page <ExternalLink size={12} aria-hidden="true" /></a>.</p>
+            <p>Click <i>Download for Windows</i> above to get the {APP_NAME} launcher.</p>
             <p className="gzi-tip">If your browser says the file <i>isn't commonly downloaded</i>: in Edge open the downloads list, choose <i>…</i> next to the file, then <i>Keep</i> (and <i>Keep anyway</i> if asked).</p>
           </li>
           <li>
             <b>Open the file</b>
-            <p>Open your Downloads folder and double-click <code>{ARCADIA_FILE}</code>.</p>
+            <p>Open your Downloads folder and double-click the {APP_NAME} launcher.</p>
           </li>
           <li>
             <b>Windows shows "Windows protected your PC"</b>
             <p>That's Microsoft Defender SmartScreen. Click <i>More info</i>, check the app name, then click <i>Run anyway</i>.</p>
             <div className="ss-row"><SmartScreen step={1} /><SmartScreen step={2} /></div>
-            <div className="gzi-why">
-              <ShieldAlert size={18} aria-hidden="true" />
-              <p><b>Why this appears:</b> the {APP_NAME} installer isn't code-signed yet, so Windows doesn't recognise the publisher. It isn't a sign that something was found in the file. Only click <i>Run anyway</i> for <code>{ARCADIA_FILE}</code> downloaded from this site or our GitHub releases page; if the app name is anything else, click <i>Don't run</i>.</p>
-            </div>
           </li>
           <li>
             <b>Allow the install</b>
-            <p>Windows asks <i>Do you want to allow this app to make changes to your device?</i> It shows <i>Unknown publisher</i> for the same reason. Click <i>Yes</i>, then follow the installer to the end.</p>
+            <p>Windows asks <i>Do you want to allow this app to make changes to your device?</i> It shows <i>Unknown publisher</i>. Click <i>Yes</i>, then follow the installer to the end.</p>
           </li>
           <li>
             <b>Start a session and connect</b>
