@@ -11,10 +11,10 @@ export default function ArcadiaCard({ guide = false, onDownload }) {
       <div className="gz-client">
         <img className="gz-client-mark gz-client-logo" src="/img/arcadia.svg" width="48" height="48" alt="" aria-hidden="true" />
         <div className="gz-client-text">
-          <div className="gz-client-eyebrow">Pilot · Windows 10/11 (64-bit)</div>
+          <div className="gz-client-eyebrow">Beta · Windows 10/11 (64-bit)</div>
           <h2 id="gz-client-title">{APP_NAME}</h2>
           <p>
-            Our game-streaming app for {GZ_NAME} sessions (formerly PG Connect). Gamezone is in a closed pilot: you need a
+            Our game-streaming app for {GZ_NAME} sessions (formerly PG Connect). Gamezone is in beta: you need a
             session code from Productify to connect, and it is not open to the public yet.
           </p>
           {guide && <p className="gz-client-guide"><Link to="/arcadia#install">Windows shows a warning when you install it: here's what to do</Link></p>}

@@ -65,7 +65,7 @@ export default function GzHome() {
       <SEO title={`${GZ_NAME} · Home`} path="/app" description={`Start playing on ${GZ_NAME}: get ${APP_NAME}, add credits and pick a gaming machine near you.`} />
       <header className="gza-head cxh-head">
         <div>
-          <small>{GZ_NAME} · closed pilot</small>
+          <small>{GZ_NAME} · Beta</small>
           <h1>{user ? `Hi, ${user.name?.split(" ")[0] || "there"}` : "Start playing"}</h1>
           <p>{user ? "Everything you need to play, in one place." : `Play your own Steam or Epic games on a cloud gaming PC, streamed to your Windows PC through ${APP_NAME}.`}</p>
         </div>

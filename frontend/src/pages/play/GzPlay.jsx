@@ -56,7 +56,7 @@ export default function GzPlay() {
       <header className="gp-hero ch-rise" style={{ "--i": 0 }}>
         <GlyphField />
         <div className="gp-hero-txt">
-          <span className="gp-eyebrow"><Gamepad2 size={14} /> Cloud gaming · closed pilot</span>
+          <span className="gp-eyebrow"><Gamepad2 size={14} /> Cloud gaming · Beta</span>
           <h1>{live ? "Your rig is on" : "Pick your rig"}</h1>
           <p>{live ? "Connect with Arcadia and choose Steam or Epic. Time and cost run only while the machine is ready."
                    : "A gaming PC near you, by the hour. Your own Steam and Epic games, streamed to your PC through Arcadia."}</p>
