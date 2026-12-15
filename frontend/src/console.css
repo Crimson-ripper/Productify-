@@ -452,7 +452,8 @@
 .gp-pick{display:grid;gap:12px;min-width:0}
 .gp-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .gp-region{position:relative;display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 14px;border-radius:var(--r-pill);background:#fff;border:1px solid var(--c-line-2);color:var(--c-forest)}
-.gp-region select{appearance:none;-webkit-appearance:none;border:0;background:transparent;font:600 14px var(--f-ui);color:var(--c-text);padding-right:4px;cursor:pointer;outline:none}
+.gp-region select{appearance:none;-webkit-appearance:none;border:0;background:transparent;font:600 14px var(--f-ui);color:var(--c-text);padding-right:4px;cursor:pointer;outline:none;max-width:150px;text-overflow:ellipsis}
+.gp-tools .ch-seg{margin-left:auto}  /* region + refresh stay together on the left; sort sits on the right, or wraps below as a whole */
 .gp-region:focus-within{border-color:var(--c-lime-600);box-shadow:0 0 0 4px var(--c-lime-100)}
 .gp-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#fff;border:1px solid var(--c-line-2);color:var(--c-forest);cursor:pointer;transition:background .2s,transform .3s var(--ease)}
 .gp-icon:hover{background:var(--c-lime-50);transform:rotate(-12deg)}

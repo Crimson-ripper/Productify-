@@ -136,10 +136,10 @@ export default function GzPlay() {
                 <select value={country} onChange={(e) => changeCountry(e.target.value)}>{countries.map((c) => <option key={c} value={c}>{regionName(c)}</option>)}</select>
                 <ChevronDown size={15} aria-hidden="true" />
               </label>
+              <button className="gp-icon" onClick={() => loadMachines(country)} disabled={loadingList} aria-label="Refresh machines"><RefreshCw size={16} className={loadingList ? "spin" : ""} /></button>
               <div className="ch-seg" role="group" aria-label="Sort machines">
                 {SORTS.map(([k, l]) => <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)}>{l}</button>)}
               </div>
-              <button className="gp-icon" onClick={() => loadMachines(country)} disabled={loadingList} aria-label="Refresh machines"><RefreshCw size={16} className={loadingList ? "spin" : ""} /></button>
             </div>
             {gpus.length > 1 && (
               <div className="gp-chips" role="group" aria-label="Filter by GPU">
