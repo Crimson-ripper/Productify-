@@ -382,6 +382,36 @@
 /* page change inside the console: the new page fades up (each route remounts under .cx-main) */
 .cx-light .cx-main>*{animation:cxPage .45s var(--ease) both}
 @keyframes cxPage{from{opacity:0;transform:translateY(8px)}}
+/* Settings (/profile) in the console: a white settings card, round photo, rounded fields with a lime focus ring */
+.cx-light{--x-card:var(--c-lime-100);--x-fg:var(--c-text);--x-fg2:var(--c-text-2)}
+.cx-light .pf{padding:clamp(20px,2.6vw,36px) clamp(16px,3vw,40px) 72px!important;max-width:880px;display:grid;gap:16px;background:transparent!important}
+.cx-light .pf .eyebrow{color:var(--c-lime-700)!important;font:600 12px var(--f-ui)!important;letter-spacing:.08em}
+.cx-light .pf .eyebrow-line{background:var(--c-lime-600)!important}
+.cx-light .pf h1{margin:0!important;font-size:clamp(34px,4.2vw,56px)!important}
+.cx-light .pf h1 em{color:var(--c-lime-500);font-style:normal}
+.cx-light .pf .subtitle{margin:0!important;color:var(--c-muted)!important;font:500 14px var(--f-ui)!important}
+.cx-light .pf .credit-balance{margin:4px 0 0}
+.cx-light .pf-card{max-width:none!important;background:#fff;border:1px solid var(--c-line);border-radius:var(--r-lg);box-shadow:var(--sh-1);padding:24px!important;gap:18px!important}
+.cx-light .pf-title{margin:0;font:650 18px var(--f-ui);color:var(--c-text)}
+.cx-light .pf-avatar{display:flex;align-items:center;gap:18px;padding:0 0 18px!important;border-bottom:1px solid var(--c-line)}
+.cx-light .pf-avatar-txt{display:grid;gap:3px}
+.cx-light .pf-avatar-txt b{font:600 14.5px var(--f-ui);color:var(--c-text)}
+.cx-light .pf-avatar-txt small{color:var(--c-muted);font-size:13px;max-width:360px}
+.cx-light .pf .uploader-preview{display:flex;align-items:center;gap:12px;border:0!important;padding:0!important;background:none!important}
+.cx-light .pf .uploader-preview img{width:84px!important;height:84px!important;border-radius:50%!important;object-fit:cover;box-shadow:0 0 0 4px #fff,0 0 0 6px var(--c-lime-200)}
+.cx-light .pf .uploader-preview button,.cx-light .pf .uploader-empty{border-radius:var(--r-pill)!important;background:#fff!important;border:1px solid var(--c-line-2)!important;color:var(--c-forest)!important;font:600 13px var(--f-ui)!important;padding:8px 14px!important;cursor:pointer;transition:background .2s,border-color .2s}
+.cx-light .pf .uploader-preview button:hover,.cx-light .pf .uploader-empty:hover{background:var(--c-lime-50)!important;border-color:var(--c-lime-600)!important}
+.cx-light .pf .uploader-empty{display:grid;justify-items:center;gap:4px;width:150px;padding:16px!important;border-radius:var(--r-lg)!important;border-style:dashed!important}
+.cx-light .pf .uploader-empty small{color:var(--c-muted);font-size:11px}
+.cx-light .pf .uploader{border:0!important;background:none!important;padding:0!important}
+.cx-light .pf .profile-form label{font:600 12.5px var(--f-ui)!important;color:var(--c-text-2)!important;letter-spacing:0!important;text-transform:none!important}
+.cx-light .pf .profile-form input:not([type=file]){border-radius:var(--r-md)!important;border:1px solid var(--c-line-2)!important;background:var(--c-panel-2)!important;color:var(--c-text)!important;font:500 15px var(--f-ui)!important;padding:12px 14px!important;transition:border-color .2s,box-shadow .2s,background .2s}
+.cx-light .pf .profile-form input:not([type=file]):hover{border-color:var(--c-lime-500)!important}
+.cx-light .pf .profile-form input:not([type=file]):focus{outline:none;border-color:var(--c-lime-600)!important;background:#fff!important;box-shadow:0 0 0 4px var(--c-lime-100)}
+.cx-light .pf .profile-form .primary-button{justify-self:start;min-width:180px}
+.cx-light .pf .uploader{flex:none}
+.cx-light .pf-avatar{flex-wrap:wrap}
+@media(max-width:600px){.cx-light .credit-balance{border-radius:var(--r-lg)}.cx-light .pf-avatar-txt{flex:1 1 100%}}
 @media(prefers-reduced-motion:reduce){
   .cx-light *,.nb-light *,.ch-rise,.cv-draw,.cv-fade{animation:none!important;transition:none!important}
   .ch-rise,.cv-fade{opacity:1!important;transform:none!important}

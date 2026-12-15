@@ -881,6 +881,7 @@ h1 em,h2 em{font-style:normal;color:var(--lime)}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .verification-note{padding:14px 16px;background:var(--ok-bg);color:var(--ok);font-size:12px}
 .profile-form{display:grid;gap:20px;max-width:520px}
+.uploader input[type=file][hidden],input[hidden]{display:none!important}  /* hidden file inputs stay hidden (a display:block rule used to show the raw control) */
 .avatar-row{padding-bottom:12px}
 .uploader{}
 .uploader-empty{width:100%;padding:26px;background:var(--surface);border:1px dashed var(--line);display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--subtle);font-size:12px}
