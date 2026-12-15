@@ -11,6 +11,8 @@ import NearbyMachines from "@/components/NearbyMachines";
 import CreditBalance from "@/components/CreditBalance";
 import LaunchPanel from "@/components/LaunchPanel";
 import { useAuth } from "@/contexts/AuthContext";
+import { GPU_RENTALS_ENABLED } from "@/lib/features";
+import RentalsComingSoon from "@/pages/RentalsComingSoon";
 
 const REFRESH_MS = 30_000;
 const STATUS_ORDER = { available: 0, in_use: 1, paused: 2, not_ready: 3, offline: 4 };
@@ -22,6 +24,13 @@ const vramGb = (r) => {
 const shortGpu = (g) => String(g || "").replace(/^NVIDIA\s+/i, "").replace(/^GeForce\s+/i, "").trim();
 
 export default function Rentals() {
+  const { user } = useAuth();
+  const isAdmin = user && (user.role === "admin" || user.role === "sub-admin");
+  if (!GPU_RENTALS_ENABLED && !isAdmin) return <RentalsComingSoon />;
+  return <RentalsLive />;
+}
+
+function RentalsLive() {
   const [sp, setSp] = useSearchParams();
   const q = sp.get("q") || "";
   const sort = sp.get("sort") || "available";
