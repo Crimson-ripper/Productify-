@@ -65,6 +65,19 @@ HV=$(curl -fsSL https://api.github.com/repos/Heroic-Games-Launcher/HeroicGamesLa
 mkdir -p /opt/heroic && curl -fsSL -o /opt/heroic/Heroic.AppImage \
   "https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/releases/download/v${HV}/Heroic-${HV}-linux-x86_64.AppImage" \
   && chmod 755 /opt/heroic/Heroic.AppImage && echo "heroic $HV" || echo "heroic download failed"
+# GE-Proton as Heroic's Proton (2026-12-16): Genshin Impact crashed in d3d11 under the Proton-CachyOS build
+# Heroic picks on its own. Checked against its SHA-512; gamezone-session makes it Heroic's default.
+GE=$(curl -fsSL https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+PT=/home/$PLAYER/.config/heroic/tools/proton; install -d -o $PLAYER -g $PLAYER /home/$PLAYER/.config /home/$PLAYER/.config/heroic /home/$PLAYER/.config/heroic/tools $PT
+( cd /tmp && curl -fsSL -o "$GE-x86_64.tar.gz" "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$GE/$GE-x86_64.tar.gz" \
+  && curl -fsSL -o "$GE-x86_64.sha512sum" "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$GE/$GE-x86_64.sha512sum" \
+  && sha512sum -c "$GE-x86_64.sha512sum" >/dev/null && sudo -u $PLAYER tar -xzf "$GE-x86_64.tar.gz" -C $PT && echo "ge-proton $GE" ) || echo "ge-proton download failed"
+rm -f /tmp/GE-Proton*
+
+log "SSH: keys only"
+# Bots try root passwords within minutes of a VM getting a public IP (314 tries on the E2E T4, 2026-12-16).
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' > /etc/ssh/sshd_config.d/00-gamezone-keys-only.conf
+sshd -t && systemctl reload ssh && echo "ssh keys-only" || echo "ssh config check failed"
 
 log "KIOSK FILES"
 install -m 755 /root/gamezone-game-watchdog /usr/local/bin/gamezone-game-watchdog
@@ -107,6 +120,15 @@ xset s off -dpms
 pulseaudio --start --exit-idle-time=-1
 openbox --config-file "$HOME/.config/openbox/rc.xml" &
 unclutter -idle 2 &
+# Make GE-Proton Heroic's default Proton once Heroic has written its config (games installed later use it).
+python3 - <<'PY' 2>/dev/null
+import glob, json, os
+p = os.path.expanduser("~/.config/heroic/config.json"); ge = sorted(glob.glob(os.path.expanduser("~/.config/heroic/tools/proton/GE-Proton*/proton")))
+if ge and os.path.isfile(p):
+    d = json.load(open(p)); ds = d.setdefault("defaultSettings", {})
+    if "GE-Proton" not in str(ds.get("wineVersion", {}).get("name", "")):
+        ds["wineVersion"] = {"bin": ge[-1], "name": os.path.basename(os.path.dirname(ge[-1])), "type": "proton"}; json.dump(d, open(p, "w"), indent=2)
+PY
 /usr/local/bin/gamezone-game-watchdog > /tmp/gamezone-watchdog.log 2>&1 &
 /usr/local/bin/gamezone-window-keeper > /tmp/gamezone-window-keeper.log 2>&1 &
 exec /usr/bin/sunshine "$HOME/.config/sunshine/sunshine.conf" > /tmp/sunshine.log 2>&1
