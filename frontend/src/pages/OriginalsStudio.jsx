@@ -69,6 +69,9 @@ function DetailsForm({ game, onSaved, submitLabel }) {
 
 const PLATFORM_NAME = { windows: "Windows", linux: "Linux" };
 const EXE_HINT = { windows: "MyGame/MyGame.exe", linux: "MyGame/MyGame.x86_64" };
+// 2026-12-16: builds can be .zip, .7z or .rar; the start file is optional at upload and picked from a list later.
+const BUILD_ACCEPT = ".zip,.7z,.rar";
+const BIG_GAME_NOTE = "Bigger than 50 GB? Contact the Productify team at support@productifynow.com and we'll help you get it on Gamezone.";
 
 // One part of a big upload; resolves with the part's ETag (R2 returns it, CORS exposes it).
 function putPart(url, blob, onBytes) {
@@ -170,7 +173,16 @@ const saveGithub = async (gameId, platform, repo, match, exe) => {
 function ImportState({ imp }) {
   if (!imp) return null;
   const from = imp.source === "github" ? `GitHub ${imp.repo || ""} ${imp.tag || ""}`.trim() : `link${imp.from ? ` (${imp.from})` : ""}`;
-  if (imp.state === "running") return <p className="gzo-import run"><RefreshCw size={13} className="spin" /> Downloading from {from}… this can take a few minutes for big games.</p>;
+  if (imp.state === "running") {
+    const pct = imp.total_bytes ? Math.min(100, Math.round((imp.done_bytes || 0) / imp.total_bytes * 100)) : null;
+    return (
+      <div className="gzo-import run">
+        <p><RefreshCw size={13} className="spin" /> Copying from {from}{imp.attempt > 1 ? ` (try ${imp.attempt} of 3)` : ""}…{" "}
+          {imp.done_bytes ? `${gb(imp.done_bytes)}${imp.total_bytes ? ` of ${gb(imp.total_bytes)}` : ""}` : "starting"}. Nothing is stored on your computer; you can close this page.</p>
+        {pct !== null && <div className="gzo-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${pct}%` }} /></div>}
+      </div>
+    );
+  }
   if (imp.state === "failed") return <p className="gzo-import bad">Download from {from} failed: {imp.error}</p>;
   return <p className="gzo-import ok">Fetched from {from}.</p>;
 }
@@ -182,11 +194,11 @@ function BuildSource({ game, platform, onChange }) {
   const [exe, setExe] = useState(game.builds?.[platform]?.exe || "");
   const [busy, setBusy] = useState(false);
   const fetchLink = async () => {
-    if (!url.trim() || !exe.trim()) { toast.error("Paste the link and the path of the file that starts the game."); return; }
+    if (!url.trim()) { toast.error("Paste the link to your game file."); return; }
     setBusy(true);
     try {
       onChange(await linkBuild(game.id, platform, url, exe));
-      toast.success("Downloading the build. You can keep working; it shows here when it's done.");
+      toast.success("We're copying the build from your link. You can keep working; it shows here when it's done.");
       setUrl("");
     } catch (err) {
       toast.error(getErrorMessage(err, "Couldn't use that link"));
@@ -201,11 +213,11 @@ function BuildSource({ game, platform, onChange }) {
         <button type="button" role="tab" aria-selected={mode === "link"} className={mode === "link" ? "on" : ""} onClick={() => setMode("link")}><Link2 size={13} /> Paste a link</button>
       </div>
       {mode === "file" ? (
-        <FileUpload game={game} kind={platform} label={`${PLATFORM_NAME[platform]} build`} accept=".zip" needsExe onDone={onChange} />
+        <FileUpload game={game} kind={platform} label={`${PLATFORM_NAME[platform]} build`} accept={BUILD_ACCEPT} needsExe onDone={onChange} />
       ) : (
         <div className="gzo-upload">
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… direct link to a .zip (Dropbox and Google Drive links work)" aria-label="Download link" />
-          <input value={exe} onChange={(e) => setExe(e.target.value)} placeholder={EXE_HINT[platform]} aria-label="File that starts the game, inside the zip" />
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Share link from Google Drive, Dropbox, OneDrive, MediaFire or Pixeldrain, or any direct link (.zip, .7z or .rar)" aria-label="Link to the game file" />
+          <input value={exe} onChange={(e) => setExe(e.target.value)} placeholder="Start file (optional: pick it after the copy)" aria-label="File that starts the game (optional)" />
           <button type="button" className="secondary-button" onClick={fetchLink} disabled={busy}><Link2 size={14} /> Fetch</button>
         </div>
       )}
@@ -271,13 +283,42 @@ function GithubPanel({ game, onChange }) {
   );
 }
 
+// After a build arrives: the programs inside it, most likely first; one tap sets the start file.
+function StartFilePicker({ game, platform, onChange }) {
+  const b = game.builds[platform];
+  const [busy, setBusy] = useState(false);
+  const programs = b.programs || [];
+  const pick = async (exe) => {
+    setBusy(true);
+    try {
+      onChange((await api.put(`/originals/${game.id}/builds/${platform}/exe`, { exe })).data.game);
+      toast.success(`Start file set: ${exe}`);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Couldn't set the start file"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (b.list_error) return <p className="gzo-import bad">{b.list_error}</p>;
+  if (!programs.length) return b.exe ? null : <p className="gzo-import run"><RefreshCw size={13} className="spin" /> Reading the files inside the build…</p>;
+  return (
+    <label className={b.exe ? "gzo-pick" : "gzo-pick need"}>
+      {b.exe ? "File that starts the game" : "Pick the file that starts the game"}
+      <select value={b.exe || ""} onChange={(e) => e.target.value && pick(e.target.value)} disabled={busy}>
+        {!b.exe && <option value="">Choose…</option>}
+        {b.exe && !programs.includes(b.exe) && <option value={b.exe}>{b.exe}</option>}
+        {programs.map((x, i) => <option key={x} value={x}>{x}{i === 0 ? "  (most likely)" : ""}</option>)}
+      </select>
+    </label>
+  );
+}
+
 function FileUpload({ game, kind, label, accept, needsExe, onDone }) {
   const [file, setFile] = useState(null);
   const [exe, setExe] = useState(game.builds?.[kind]?.exe || "");
   const [pct, setPct] = useState(null);
   const go = async () => {
     if (!file) return;
-    if (needsExe && !exe.trim()) { toast.error("Enter the path of the file that starts the game."); return; }
     try {
       setPct(0);
       onDone(await uploadFile(game.id, kind, file, exe, setPct));
@@ -293,8 +334,8 @@ function FileUpload({ game, kind, label, accept, needsExe, onDone }) {
     <div className="gzo-upload">
       <input type="file" accept={accept} onChange={(e) => setFile(e.target.files?.[0] || null)} aria-label={label} />
       {needsExe && (
-        <input value={exe} onChange={(e) => setExe(e.target.value)} placeholder={kind === "windows" ? "MyGame/MyGame.exe" : "MyGame/MyGame.x86_64"}
-               aria-label="File that starts the game, inside the zip" />
+        <input value={exe} onChange={(e) => setExe(e.target.value)} placeholder="Start file (optional: pick it after the upload)"
+               aria-label="File that starts the game (optional)" />
       )}
       <button type="button" className="secondary-button" onClick={go} disabled={!file || pct !== null}>
         <Upload size={14} /> {pct !== null ? `${pct}%` : "Upload"}
@@ -396,18 +437,21 @@ function GameEditor({ game, rules, onChange }) {
       <DetailsForm game={game} onSaved={onChange} submitLabel="Save details" />
 
       <h4>Builds</h4>
-      <p className="gzo-muted">A .zip per platform, up to {rules.max_build_gb} GB, and the path inside it of the file that starts the game. Linux builds are used first when both exist.</p>
+      <p className="gzo-muted">A .zip, .7z or .rar of the game folder per platform, up to {rules.max_build_gb} GB. Upload it, or paste a share link and we copy it
+        straight from there, so it doesn't need space on your computer. Then pick the file that starts the game. Linux builds are used first when both exist.</p>
+      <p className="gzo-note">{BIG_GAME_NOTE}</p>
       {["windows", "linux"].map((p) => (
         <div key={p} className="gzo-build">
           <div className="gzo-build-head">
             <b>{p === "windows" ? "Windows" : "Linux"}</b>
             {game.builds?.[p] && (
               <>
-                <span>{game.builds[p].exe} · {gb(game.builds[p].size)}</span>
+                <span>{game.builds[p].exe || "start file not picked"} · {gb(game.builds[p].size)}</span>
                 <button type="button" className="gzo-x" onClick={() => removeFile(p)} aria-label={`Remove the ${p} build`}><Trash2 size={14} /></button>
               </>
             )}
           </div>
+          {game.builds?.[p] && <StartFilePicker game={game} platform={p} onChange={onChange} />}
           {game.builds?.[p] && <ScanResult scan={game.builds[p].scan} />}
           <ImportState imp={game.imports?.[p]} />
           <BuildSource game={game} platform={p} onChange={onChange} />
@@ -523,7 +567,7 @@ function NewGame({ onCreated, onCancel, rules }) {
   const create = async (e) => {
     e.preventDefault();
     const hasSource = mode === "file" ? !!file : mode === "link" ? !!url.trim() : !!repo.trim();
-    if (hasSource && !exe.trim()) { toast.error("Enter the path of the file that starts the game, inside the zip."); return; }
+    if (hasSource && mode === "github" && !exe.trim()) { toast.error("Enter the path of the file that starts the game."); return; }
     let game;
     try {
       setStep("Creating the game…");
@@ -573,22 +617,25 @@ function NewGame({ onCreated, onCancel, rules }) {
                 <option value="linux">Linux</option>
               </select>
             </label>
-            <label>File that starts the game, inside the zip<input value={exe} onChange={(e) => setExe(e.target.value)} placeholder={EXE_HINT[platform]} /></label>
+            <label>File that starts the game {mode === "github" ? "" : "(optional)"}<input value={exe} onChange={(e) => setExe(e.target.value)}
+              placeholder={mode === "github" ? EXE_HINT[platform] : "Leave empty and pick it after the upload"} /></label>
           </div>
           <div className="gzo-tabs" role="tablist">
             {[["file", Upload, "Upload a file"], ["link", Link2, "Paste a link"], ["github", Github, "GitHub release"]].map(([k, Icon, label]) => (
               <button key={k} type="button" role="tab" aria-selected={mode === k} className={mode === k ? "on" : ""} onClick={() => setMode(k)}><Icon size={13} /> {label}</button>
             ))}
           </div>
-          {mode === "file" && <input type="file" accept=".zip" onChange={(e) => setFile(e.target.files?.[0] || null)} aria-label="Game .zip file" />}
-          {mode === "link" && <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… direct link to a .zip (Dropbox and Google Drive links work)" aria-label="Download link" />}
+          {mode === "file" && <input type="file" accept={BUILD_ACCEPT} onChange={(e) => setFile(e.target.files?.[0] || null)} aria-label="Game file (.zip, .7z or .rar)" />}
+          {mode === "link" && <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Share link from Google Drive, Dropbox, OneDrive, MediaFire or Pixeldrain, or any direct link (.zip, .7z or .rar)" aria-label="Link to the game file" />}
           {mode === "github" && (
             <div className="gzo-form-row">
               <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="owner/name (public repository)" aria-label="GitHub repository" />
               <input value={match} onChange={(e) => setMatch(e.target.value)} placeholder={`.zip name contains, e.g. ${platform}`} aria-label="Release file name contains" />
             </div>
           )}
-          <p className="gzo-muted">A .zip of the whole game folder, up to 50 GB (big files upload in parts and resume if your connection drops). You can add the other platform and change files later.</p>
+          <p className="gzo-muted">A .zip, .7z or .rar of the whole game folder, up to 50 GB. Big uploads go in parts and resume if your connection drops.
+            No space on your computer? Upload it to Google Drive, Dropbox, OneDrive, MediaFire or Pixeldrain and paste the share link: we copy it from there.</p>
+          <p className="gzo-note">{BIG_GAME_NOTE}</p>
         </fieldset>
 
         <fieldset className="gzo-filebox">
@@ -636,7 +683,7 @@ function StudioGuide({ rules }) {
   const maxGb = r.max_build_gb ?? 50;
   const steps = [
     ["Create your game", "Add a title, description, cover and screenshots."],
-    ["Upload a build", `A .zip of the game folder for Windows or Linux (or both), up to ${maxGb} GB. Or paste a link, or connect a public GitHub release.`],
+    ["Upload a build", `A .zip, .7z or .rar of the game folder for Windows or Linux (or both), up to ${maxGb} GB. Or paste a share link (Google Drive, Dropbox, OneDrive, MediaFire, Pixeldrain) and we copy it for you, or connect a public GitHub release.`],
     ["Dependencies", "Tick what the game needs (Visual C++, DirectX, .NET, Linux libraries). We install it on the machine before play starts."],
     ["Minimum system", "Pick the GPU class, VRAM, RAM, cores and disk the game needs. Players only see machines that meet it."],
     ["Submit for review", "We test it on a real Gamezone machine: it starts, controls work, nothing is missing, it runs on the minimum system, and the content is allowed."],
@@ -644,7 +691,8 @@ function StudioGuide({ rules }) {
     ["Earn", `Paid games: you get ${dev}% of each sale from day one. After ${hours} hours of play by others, turn on a ${share} share of what players pay while playing. Promo minutes (${promo}) bring in new players.`],
   ];
   const faq = [
-    ["How big can my game be?", `Up to ${maxGb} GB per platform. Big files upload in parts and resume if your connection drops.`],
+    ["How big can my game be?", `Up to ${maxGb} GB per platform. Big files upload in parts and resume if your connection drops. Bigger than that? Contact the Productify team at support@productifynow.com.`],
+    ["My game doesn't fit on my computer. What now?", "Upload it to Google Drive, Dropbox, OneDrive, MediaFire or Pixeldrain and paste the share link here. Our server copies it straight into Gamezone's storage, so nothing is downloaded to your computer. MEGA and Gofile don't work, because they only let a browser download."],
     ["Windows or Linux?", "Either or both. Windows games run through Proton on our Linux machines, like on a Steam Deck. If a Windows game needs something extra, tick it under Dependencies."],
     ["Can I publish from GitHub?", "Yes. Connect a public GitHub release and we fetch the newest .zip. A webhook can fetch each new release for you; it still goes through review before players get it."],
     ["How long does review take?", "We test every game by hand on a real machine, so it can take a few days during the pilot. If something's missing, we may add a dependency or adjust the minimum system and tell you."],

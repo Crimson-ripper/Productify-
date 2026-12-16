@@ -23,6 +23,9 @@ import zipfile
 
 PLATFORMS = ("windows", "linux")
 MAX_BUILD_BYTES = 50 * 1024 ** 3         # 2026-12-05: big builds upload in parts (multipart)
+# 2026-12-16: bigger games go through the team (VM disk and review time), not the self-serve upload.
+TOO_BIG = ("Builds can be up to 50 GB. If your game is bigger, contact the Productify team at "
+           "support@productifynow.com and we'll help you get it on Gamezone.")
 MULTIPART_MIN = 512 * 1024 ** 2          # builds above this upload in parts; smaller ones in one PUT
 PART_SIZE = 128 * 1024 ** 2              # 50 GB = 400 parts (R2 allows 10,000)
 MAX_UNPACKED_BYTES = 100 * 1024 ** 3     # the VM disk is 200 GB (zip + unpacked + system); stops zip bombs
@@ -153,30 +156,43 @@ class RangeReader(io.RawIOBase):
 EXEC_SUFFIXES = (".exe", ".x86_64", ".x86", ".sh", ".appimage", ".bat")
 
 
-def inspect_zip(fileobj, exe_path: str, platform: str) -> dict:
+def inspect_zip(fileobj, exe_path: str, platform: str, kind: str = "zip") -> dict:
     """What an admin needs to review a build: size unpacked, whether the start file exists, the
-    programs inside, and warnings. Raises ValueError when the file isn't a usable zip."""
-    try:
-        z = zipfile.ZipFile(fileobj)
-    except zipfile.BadZipFile:
-        raise ValueError("The build isn't a valid .zip file.")
-    infos = z.infolist()
-    names = {i.filename.rstrip("/") for i in infos}
-    unpacked = sum(i.file_size for i in infos)
+    programs inside, and warnings. Raises ValueError when the file isn't a usable archive.
+    `kind` is zip, 7z or rar (2026-12-16); exe_path may be empty until the developer picks it."""
+    entries = list_archive(fileobj, kind)
+    names = {n.replace("\\", "/").rstrip("/") for n, _, _ in entries}
+    unpacked = sum(sz for _, sz, d in entries if not d)
     warnings = []
-    if any(i.filename.startswith("/") or ".." in i.filename.replace("\\", "/").split("/") for i in infos):
+    if any(n.startswith("/") or ".." in n.replace("\\", "/").split("/") for n, _, _ in entries):
         warnings.append("Some paths point outside the game folder; they won't be unpacked.")
     if unpacked > MAX_UNPACKED_BYTES:
         warnings.append(f"Unpacks to {unpacked / 1024 ** 3:.1f} GB, over the {MAX_UNPACKED_BYTES // 1024 ** 3} GB limit.")
-    exe_found = exe_path in names
-    if not exe_found:
-        warnings.append(f"The start file {exe_path!r} isn't in the zip.")
-    if platform == "windows" and not exe_path.lower().endswith((".exe", ".bat")):
+    exe_found = bool(exe_path) and exe_path in names
+    if not exe_path:
+        warnings.append("Pick the file that starts the game.")
+    elif not exe_found:
+        warnings.append(f"The start file {exe_path!r} isn't in the build.")
+    if exe_path and platform == "windows" and not exe_path.lower().endswith((".exe", ".bat")):
         warnings.append("A Windows build should start with an .exe file.")
-    programs = sorted(n for n in names if n.lower().endswith(EXEC_SUFFIXES))[:50]
-    return {"files": len(infos), "unpacked_bytes": unpacked, "exe_found": exe_found,
-            "programs": programs, "warnings": warnings,
+    programs = pick_programs(names, platform)
+    return {"files": len(entries), "unpacked_bytes": unpacked, "exe_found": exe_found,
+            "programs": programs, "warnings": warnings, "kind": kind,
             "ok": exe_found and unpacked <= MAX_UNPACKED_BYTES}
+
+
+# Helpers, crash reporters and installers that are never the file that starts the game.
+_NOT_THE_GAME = re.compile(r"(crash|report|unins|setup|install|redist|vc_?redist|dxsetup|directx|dotnet|ue4prereq|"
+                           r"prereq|easyanticheat|battleye|launcherhelper|helper|updater|cefprocess|subprocess)", re.I)
+
+
+def pick_programs(names, platform: str) -> list:
+    """Files that could start the game, most likely first: right type for the platform, not a helper,
+    then the shallowest path (the main .exe usually sits at the top of the folder)."""
+    want = (".exe", ".bat") if platform == "windows" else (".x86_64", ".x86", ".sh", ".appimage", "")
+    cands = [n for n in names if n.lower().endswith(EXEC_SUFFIXES) and (platform != "windows" or n.lower().endswith(want))]
+    cands.sort(key=lambda n: (bool(_NOT_THE_GAME.search(n.rsplit("/", 1)[-1])), n.count("/"), len(n), n.lower()))
+    return cands[:50]
 
 
 UMU_VERSION = "1.4.4"
@@ -194,7 +210,11 @@ def prepare_script(download_url: str, platform: str, exe_path: str, deps=()) -> 
         "set -e",
         f"D={GAME_DIR}",
         'rm -rf "$D" && mkdir -p "$D"',
-        f"curl -fsSL --retry 5 --retry-all-errors -o /tmp/gz-build.zip {q(download_url)}",
+        f"curl -fsSL --retry 5 --retry-all-errors -o /tmp/gz-build {q(download_url)}",
+        # 2026-12-16: .7z and .rar builds too; the first bytes say which (the link has no file name).
+        "KIND=$(head -c 6 /tmp/gz-build | od -An -tx1 | tr -d ' \\n')",
+        'case "$KIND" in 504b*) KIND=zip ;; 377abcaf271c) KIND=7z ;; 526172211a07) KIND=rar ;; *) echo "The build is not a .zip, .7z or .rar file"; exit 1 ;; esac',
+        'if [ "$KIND" = zip ]; then mv /tmp/gz-build /tmp/gz-build.zip',
         # Python's zipfile (always present) instead of unzip; skips entries that would escape the folder.
         "python3 - \"$D\" <<'PY'\n"
         "import os, sys, zipfile\n"
@@ -209,7 +229,15 @@ def prepare_script(download_url: str, platform: str, exe_path: str, deps=()) -> 
         "        if mode and not i.is_dir():\n"
         "            os.chmod(dest, mode | 0o600)\n"
         "PY",
-        "rm -f /tmp/gz-build.zip",
+        "else",
+        # unar (The Unarchiver) unpacks 7z and RAR5 and never writes outside the target folder.
+        "  command -v unar >/dev/null || { systemctl stop unattended-upgrades apt-daily.service apt-daily-upgrade.service 2>/dev/null; "
+        "DEBIAN_FRONTEND=noninteractive timeout 900 apt-get -o DPkg::Lock::Timeout=600 install -y -qq unar >/tmp/gz-unar.log 2>&1 || "
+        "{ timeout 600 apt-get -o DPkg::Lock::Timeout=600 update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive timeout 900 "
+        "apt-get -o DPkg::Lock::Timeout=600 install -y -qq unar >/tmp/gz-unar.log 2>&1; } || { echo 'Installing unar failed:'; tail -3 /tmp/gz-unar.log; exit 1; }; }",
+        '  mv /tmp/gz-build "/tmp/gz-build.$KIND" && unar -q -f -D -o "$D" "/tmp/gz-build.$KIND" || { echo "Unpacking the build failed"; exit 1; }',
+        "fi",
+        "rm -f /tmp/gz-build /tmp/gz-build.zip /tmp/gz-build.7z /tmp/gz-build.rar",
         f"printf '%s\\n' {q(platform)} > \"$D/.gz-platform\"",
         f"printf '%s\\n' {q(exe)} > \"$D/.gz-exe\"",
         f'chmod +x "$D"/{q(exe)} || true',
@@ -290,6 +318,8 @@ import hashlib as _hashlib  # noqa: E402
 import hmac as _hmac  # noqa: E402
 import ipaddress as _ip  # noqa: E402
 import socket as _socket  # noqa: E402
+import base64 as _b64  # noqa: E402
+from html import unescape as _unescape  # noqa: E402
 from urllib.parse import urlparse as _urlparse, parse_qs as _parse_qs, urlencode as _urlencode  # noqa: E402
 
 REPO_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}")
@@ -310,7 +340,97 @@ def direct_link(url: str) -> str:
         m = re.search(r"/file/d/([A-Za-z0-9_-]{10,})", p.path) or re.search(r"[?&]id=([A-Za-z0-9_-]{10,})", u)
         if m:
             return f"https://drive.usercontent.google.com/download?id={m.group(1)}&export=download&confirm=t"
+    if host == "pixeldrain.com":                                    # 2026-12-16: share page -> file API
+        m = re.match(r"/(?:u|api/file)/([A-Za-z0-9]{4,})", p.path)
+        if m:
+            return f"https://pixeldrain.com/api/file/{m.group(1)}?download"
+    if host in ("1drv.ms", "onedrive.live.com") or host.endswith(".sharepoint.com") and "/:" in p.path:
+        token = _b64.urlsafe_b64encode(u.encode()).decode().rstrip("=")   # OneDrive "shares" API
+        return f"https://api.onedrive.com/v1.0/shares/u!{token}/root/content"
+    if host in UNSUPPORTED_HOSTS or any(host.endswith("." + h) for h in UNSUPPORTED_HOSTS):
+        raise ValueError(UNSUPPORTED_HOSTS[next(h for h in UNSUPPORTED_HOSTS if host == h or host.endswith("." + h))])
     return u
+
+
+# Hosts we can't download from on the developer's behalf, with what to do instead (2026-12-16).
+UNSUPPORTED_HOSTS = {
+    "mega.nz": "MEGA encrypts files in the browser, so we can't download them. Use Google Drive, Dropbox, OneDrive, "
+               "MediaFire, Pixeldrain or a direct link instead.",
+    "gofile.io": "Gofile only lets signed-in browsers download. Use Google Drive, Dropbox, OneDrive, MediaFire, "
+                 "Pixeldrain or a direct link instead.",
+}
+
+
+def resolve_page(url: str, html: str) -> str:
+    """When a share link answers with a web page instead of the file, find the real file link in that page
+    (MediaFire's download button, Google Drive's 'can't scan large files' confirmation). '' if there is none."""
+    host = (_urlparse(url).hostname or "").lower()
+    if host.endswith("mediafire.com"):
+        m = re.search(r'href="(https://download\d*\.mediafire\.com/[^"]+)"', html)
+        return _unescape(m.group(1)) if m else ""
+    if host.endswith("google.com") or host.endswith("googleusercontent.com"):
+        form = re.search(r'<form[^>]+id="download-form"[^>]+action="([^"]+)"(.*?)</form>', html, re.S)
+        if form:
+            fields = dict(re.findall(r'name="([^"]+)"\s+value="([^"]*)"', form.group(2)))
+            return _unescape(form.group(1)) + "?" + _urlencode(fields)
+    return ""
+
+
+def page_error(url: str) -> str:
+    """Plain words for 'the link gave us a web page, not the game file'."""
+    host = (_urlparse(url).hostname or "").lower()
+    return (f"The link on {host or 'that site'} opened a web page instead of the game file. Open the link in your browser, "
+            "right-click the Download button, choose \"Copy link address\" and paste that link here. "
+            "Google Drive, Dropbox, OneDrive, MediaFire and Pixeldrain share links work as they are.")
+
+
+# ---- Archives (2026-12-16): .zip, .7z and .rar builds ----
+ARCHIVE_EXT = {"zip": ".zip", "7z": ".7z", "rar": ".rar"}
+ARCHIVE_CONTENT_TYPE = {"zip": "application/zip", "7z": "application/x-7z-compressed", "rar": "application/vnd.rar"}
+
+
+def archive_kind(head: bytes) -> str:
+    """'zip', '7z' or 'rar' from a file's first bytes; '' for anything else (e.g. a web page)."""
+    if head.startswith(b"PK\x03\x04") or head.startswith(b"PK\x05\x06"):
+        return "zip"
+    if head.startswith(b"7z\xbc\xaf\x27\x1c"):
+        return "7z"
+    if head.startswith(b"Rar!\x1a\x07"):
+        return "rar"
+    return ""
+
+
+def kind_of_key(key: str) -> str:
+    return next((k for k, ext in ARCHIVE_EXT.items() if (key or "").lower().endswith(ext)), "zip")
+
+
+def list_archive(fileobj, kind: str) -> list:
+    """[(path, size, is_dir)] for a seekable archive. Only the archive's index is read, not the data."""
+    if kind == "zip":
+        try:
+            z = zipfile.ZipFile(fileobj)
+        except zipfile.BadZipFile:
+            raise ValueError("The build isn't a valid .zip file.")
+        return [(i.filename, i.file_size, i.is_dir()) for i in z.infolist()]
+    if kind == "7z":
+        import py7zr
+        try:
+            with py7zr.SevenZipFile(fileobj, mode="r") as z:
+                return [(f.filename, int(f.uncompressed or 0), f.is_directory) for f in z.list()]
+        except py7zr.exceptions.PasswordRequired:
+            raise ValueError("The .7z file is password-protected. Upload it without a password.")
+        except Exception as e:
+            raise ValueError(f"The build isn't a valid .7z file ({type(e).__name__}).")
+    if kind == "rar":
+        import rarfile
+        try:
+            with rarfile.RarFile(fileobj) as z:
+                if z.needs_password():
+                    raise ValueError("The .rar file is password-protected. Upload it without a password.")
+                return [(i.filename, int(i.file_size or 0), i.is_dir()) for i in z.infolist()]
+        except rarfile.Error as e:
+            raise ValueError(f"The build isn't a valid .rar file ({type(e).__name__}).")
+    raise ValueError("Builds must be .zip, .7z or .rar files.")
 
 
 def public_host(host: str) -> bool:

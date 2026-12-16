@@ -4992,7 +4992,7 @@ def _original_owner_view(g: dict) -> dict:
     out["can_monetize"] = gzo.can_monetize(g.get("play_seconds"))
     out["hours_to_monetize"] = max(0.0, round(gzo.MONETIZE_HOURS - float(g.get("play_seconds") or 0) / 3600, 1))
     out["set_price"] = float(g.get("price") or 0)
-    out["builds"] = {p: {k: b.get(k) for k in ("exe", "size", "uploaded_at", "scan")}
+    out["builds"] = {p: {k: b.get(k) for k in ("exe", "size", "uploaded_at", "scan", "programs", "kind", "list_error")}
                      for p, b in (g.get("builds") or {}).items() if b}
     return out
 
@@ -5178,11 +5178,13 @@ async def originals_upload_url(original_id: str, data: OriginalUploadInput, user
     if g.get("status") == "removed":
         raise HTTPException(409, "This game was removed by Productify.")
     if data.kind in gzo.PLATFORMS:
-        if not data.filename.lower().endswith(".zip"):
-            raise HTTPException(400, "Upload the build as a .zip file.")
+        kind = next((k for k, ext in gzo.ARCHIVE_EXT.items() if data.filename.lower().endswith(ext)), "")
+        if not kind:
+            raise HTTPException(400, "Upload the build as a .zip, .7z or .rar file.")
         if data.size > gzo.MAX_BUILD_BYTES:
-            raise HTTPException(413, f"Builds can be up to {gzo.MAX_BUILD_BYTES // 1024 ** 3} GB.")
-        key, ctype = f"originals/{g['id']}/builds/{data.kind}-{uuid.uuid4().hex[:16]}.zip", "application/zip"
+            raise HTTPException(413, gzo.TOO_BIG)
+        key = f"originals/{g['id']}/builds/{data.kind}-{uuid.uuid4().hex[:16]}{gzo.ARCHIVE_EXT[kind]}"
+        ctype = gzo.ARCHIVE_CONTENT_TYPE[kind]
         if data.size > gzo.MULTIPART_MIN:  # big build: the browser uploads it in parts and can resume
             try:
                 res = await asyncio.to_thread(lambda: init_r2_storage().create_multipart_upload(
@@ -5286,7 +5288,7 @@ async def originals_file_done(original_id: str, data: OriginalFileInput, user=De
     if not data.key.startswith(prefix) or ".." in data.key:
         raise HTTPException(400, "That file doesn't belong to this game.")
     exe = ""
-    if data.kind in gzo.PLATFORMS:
+    if data.kind in gzo.PLATFORMS and data.exe.strip():  # 2026-12-16: optional; picked from a list afterwards
         try:
             exe = gzo.clean_exe_path(data.exe)
         except ValueError as e:
@@ -5297,7 +5299,9 @@ async def originals_file_done(original_id: str, data: OriginalFileInput, user=De
         raise HTTPException(409, "The upload hasn't arrived yet. Wait for it to finish and try again.")
     if data.kind in gzo.PLATFORMS:
         build = {"key": data.key, "exe": exe, "size": size, "uploaded_at": datetime.now(timezone.utc).isoformat(), "scan": None}
-        return await _changed(g, {f"builds.{data.kind}": build})
+        out = await _changed(g, {f"builds.{data.kind}": build})
+        spawn(originals_list_programs(g["id"], data.kind, data.key))
+        return out
     if data.kind == "cover":
         return await _changed(g, {"cover_key": data.key})
     keys = list(g.get("screenshot_keys") or [])
@@ -5325,7 +5329,8 @@ def _scan_build(key: str, exe: str, platform: str) -> dict:
 
     out = {"at": datetime.now(timezone.utc).isoformat(), "size": size}
     try:
-        out.update(gzo.inspect_zip(io.BufferedReader(gzo.RangeReader(size, fetch), buffer_size=1 << 20), exe, platform))
+        out.update(gzo.inspect_zip(io.BufferedReader(gzo.RangeReader(size, fetch), buffer_size=1 << 20), exe, platform,
+                                   gzo.kind_of_key(key)))
     except ValueError as e:
         out.update({"ok": False, "warnings": [str(e)]})
     h = hashlib.sha256()
@@ -5381,6 +5386,8 @@ async def originals_submit(original_id: str, user=Depends(current_user)):
     missing = [what for what, ok in (("a description of at least 20 characters", len(g.get("description") or "") >= 20),
                                      ("a cover image", g.get("cover_key")),
                                      ("a Windows or Linux build", any((g.get("builds") or {}).get(p) for p in gzo.PLATFORMS)),
+                                     ("the file that starts the game for each build",
+                                      all(b.get("exe") for b in (g.get("builds") or {}).values() if b)),
                                      ("the minimum system it needs", g.get("requirements"))) if not ok]
     if missing:
         raise HTTPException(400, "Add " + ", ".join(missing) + " before you submit.")
@@ -5392,7 +5399,11 @@ async def originals_submit(original_id: str, user=Depends(current_user)):
 
 class OriginalLinkInput(BaseModel):
     url: str = Field(min_length=8, max_length=2000)
-    exe: str = Field(max_length=300)
+    exe: str = Field("", max_length=300)  # 2026-12-16: optional, picked from a list after the download
+
+
+class OriginalExeInput(BaseModel):
+    exe: str = Field(min_length=1, max_length=300)
 
 
 class OriginalGithubInput(BaseModel):
@@ -5403,69 +5414,147 @@ class OriginalGithubInput(BaseModel):
     linux_exe: str = Field("", max_length=300)
 
 
-class _ZipStream(io.RawIOBase):
-    """Reads a download for upload_fileobj: stops past the size limit and refuses anything that isn't a zip."""
+class _BuildStream(io.RawIOBase):
+    """Reads a download for upload_fileobj: starts with the bytes already peeked, stops past the size
+    limit and reports progress (bytes so far) about every 64 MB."""
 
-    def __init__(self, raw, limit: int):
-        self.raw, self.limit, self.size = raw, limit, 0
+    def __init__(self, raw, first: bytes, limit: int, progress=None):
+        self.raw, self.buf, self.limit, self.size, self.progress, self.next_report = raw, first, limit, 0, progress, 64 << 20
 
     def readable(self):
         return True
 
     def read(self, n=-1):
-        data = self.raw.read(n if n and n > 0 else 1 << 20)
-        if self.size == 0 and data and not data.startswith(b"PK"):
-            raise ValueError("That link didn't give a .zip file (it may be a web page). Use a direct download link.")
+        n = n if n and n > 0 else 1 << 20
+        if self.buf:
+            data, self.buf = self.buf[:n], self.buf[n:]
+        else:
+            data = self.raw.read(n)
         self.size += len(data)
         if self.size > self.limit:
-            raise ValueError(f"The file is bigger than {self.limit // 1024 ** 3} GB.")
+            raise ValueError(gzo.TOO_BIG)
+        if self.progress and self.size >= self.next_report:
+            self.next_report += 64 << 20
+            self.progress(self.size)
         return data
 
 
-def _download_to_r2(url: str, key: str) -> int:
-    """Stream a public link into R2 without storing it on our server. Every redirect is checked too."""
+def _open_link(session, url: str):
+    """GET with every redirect checked against private addresses; returns (open response, final URL)."""
     from urllib.parse import urljoin, urlparse
-    session, cur = requests.Session(), url
-    for _ in range(6):
+    cur = url
+    for _ in range(8):
         if not gzo.public_host(urlparse(cur).hostname or ""):
             raise ValueError("That link points to a private address; use a public download link.")
         r = session.get(cur, stream=True, timeout=(15, 120), allow_redirects=False,
-                        headers={"User-Agent": "Productify-Gamezone/1.0"})
+                        headers={"User-Agent": "Mozilla/5.0 (Productify-Gamezone/1.0)"})
         if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("Location"):
             cur = urljoin(cur, r.headers["Location"])
             r.close()
             continue
-        break
+        return r, cur
+    raise ValueError("The link redirected too many times.")
+
+
+def _download_to_r2(url: str, key_base: str, progress=None) -> tuple:
+    """Stream a public link into R2 without storing it on our server. 2026-12-16: .zip, .7z or .rar; a share
+    page (MediaFire, Google Drive's large-file page) is followed to the real file. Returns (key, bytes, kind)."""
+    session = requests.Session()
+    for _ in range(3):                                   # the link, then at most two "download" pages
+        r, final = _open_link(session, url)
+        if r.status_code != 200:
+            r.close()
+            raise ValueError(f"The link answered with HTTP {r.status_code}. Check that it's shared publicly.")
+        total = int(r.headers.get("Content-Length") or 0)
+        if total > gzo.MAX_BUILD_BYTES:
+            r.close()
+            raise ValueError(gzo.TOO_BIG)
+        r.raw.decode_content = True
+        first = r.raw.read(1 << 16)
+        kind = gzo.archive_kind(first)
+        if kind:
+            break
+        page = (first + r.raw.read(2 << 20)).decode("utf-8", "replace") if b"<" in first[:2048] else ""
+        r.close()
+        nxt = gzo.resolve_page(final, page) if page else ""
+        if not nxt:
+            raise ValueError(gzo.page_error(url) if page else "That file isn't a .zip, .7z or .rar archive.")
+        url = nxt
     else:
-        raise ValueError("The link redirected too many times.")
-    if r.status_code != 200:
-        raise ValueError(f"The link answered with HTTP {r.status_code}.")
-    if int(r.headers.get("Content-Length") or 0) > gzo.MAX_BUILD_BYTES:
-        raise ValueError(f"The file is bigger than {gzo.MAX_BUILD_BYTES // 1024 ** 3} GB.")
-    r.raw.decode_content = True
-    stream = _ZipStream(r.raw, gzo.MAX_BUILD_BYTES)
-    init_r2_storage().upload_fileobj(stream, ORIGINALS_BUCKET, key, ExtraArgs={"ContentType": "application/zip"})
-    return stream.size
+        raise ValueError(gzo.page_error(url))
+    key = key_base + gzo.ARCHIVE_EXT[kind]
+    if progress:
+        progress(0, total)
+    stream = _BuildStream(r.raw, first, gzo.MAX_BUILD_BYTES, (lambda done: progress(done, total)) if progress else None)
+    init_r2_storage().upload_fileobj(stream, ORIGINALS_BUCKET, key, ExtraArgs={"ContentType": gzo.ARCHIVE_CONTENT_TYPE[kind]})
+    return key, stream.size, kind
 
 
-async def originals_import(original_id: str, platform: str, url: str, exe: str, source: dict):
-    """Background job: copy a build from a link into R2, then record it like an upload."""
-    started = datetime.now(timezone.utc).isoformat()
-    await db.originals.update_one({"id": original_id}, {"$set": {f"imports.{platform}": {"state": "running", "at": started, **source}}})
+def _list_build(key: str, platform: str) -> dict:
+    """The programs inside a build in R2 (reads only the archive's index), most likely start file first."""
+    r2 = init_r2_storage()
+    size = int(r2.head_object(Bucket=ORIGINALS_BUCKET, Key=key)["ContentLength"])
+
+    def fetch(a, b):
+        return r2.get_object(Bucket=ORIGINALS_BUCKET, Key=key, Range=f"bytes={a}-{b}")["Body"].read()
+    info = gzo.inspect_zip(io.BufferedReader(gzo.RangeReader(size, fetch), buffer_size=1 << 20), "", platform, gzo.kind_of_key(key))
+    return {"programs": info["programs"], "kind": info["kind"], "unpacked_bytes": info["unpacked_bytes"], "list_error": None}
+
+
+async def originals_list_programs(original_id: str, platform: str, key: str):
+    """After a build arrives: save the programs inside it so the developer can pick the start file."""
     try:
-        key = f"originals/{original_id}/builds/{platform}-{uuid.uuid4().hex[:16]}.zip"
-        size = await asyncio.to_thread(_download_to_r2, url, key)
+        listing = await asyncio.to_thread(_list_build, key, platform)
+    except Exception as e:
+        listing = {"programs": [], "list_error": str(e) if isinstance(e, ValueError) else f"Couldn't read the build ({type(e).__name__})."}
+    g = await db.originals.find_one({"id": original_id}, {"_id": 0}) or {}
+    pk = gzo.pending_key(f"builds.{platform}")
+    for path, b in ((f"builds.{platform}", (g.get("builds") or {}).get(platform)), (f"pending.{pk}", (g.get("pending") or {}).get(pk))):
+        if b and b.get("key") == key:
+            await db.originals.update_one({"id": original_id}, {"$set": {f"{path}.{k}": v for k, v in listing.items()}})
+
+
+async def originals_import(original_id: str, platform: str, url: str, exe: str, source: dict, attempt: int = 1):
+    """Background job: copy a build from a link into R2, then record it like an upload. Network drops are
+    retried twice; progress is saved for the studio; the link is kept so an import cut off by a server
+    restart starts again (2026-12-16)."""
+    started = datetime.now(timezone.utc).isoformat()
+    await db.originals.update_one({"id": original_id}, {"$set": {f"imports.{platform}": {
+        "state": "running", "at": started, "url": url, "exe": exe, "attempt": attempt, **source}}})
+    loop = asyncio.get_running_loop()
+
+    def progress(done: int, total: int = 0):
+        sets = {f"imports.{platform}.done_bytes": done}
+        if total:
+            sets[f"imports.{platform}.total_bytes"] = total
+        asyncio.run_coroutine_threadsafe(db.originals.update_one({"id": original_id}, {"$set": sets}), loop)
+    try:
+        key_base = f"originals/{original_id}/builds/{platform}-{uuid.uuid4().hex[:16]}"
+        key, size, kind = await asyncio.to_thread(_download_to_r2, url, key_base, progress)
         g = await db.originals.find_one({"id": original_id}, {"_id": 0})
         build = {"key": key, "exe": exe, "size": size, "uploaded_at": datetime.now(timezone.utc).isoformat(), "scan": None, **source}
         await _changed(g, {f"builds.{platform}": build})
-        done = {"state": "done", "at": datetime.now(timezone.utc).isoformat(), **source}
+        await originals_list_programs(original_id, platform, key)
+        done = {"state": "done", "at": datetime.now(timezone.utc).isoformat(), "done_bytes": size, "total_bytes": size, **source}
         extra = {f"github.{platform}_tag": source["tag"]} if source.get("tag") else {}
         await db.originals.update_one({"id": original_id}, {"$set": {f"imports.{platform}": done, **extra}})
     except Exception as e:
-        why = str(e) if isinstance(e, ValueError) else f"The download failed ({type(e).__name__}). Check the link and try again."
-        logger.warning(f"original {original_id} import {platform}: {e}")
+        logger.warning(f"original {original_id} import {platform} (try {attempt}): {e}")
+        if not isinstance(e, ValueError) and attempt < 3:
+            await asyncio.sleep(30 * attempt)
+            return await originals_import(original_id, platform, url, exe, source, attempt + 1)
+        why = str(e) if isinstance(e, ValueError) else f"The download kept failing ({type(e).__name__}). Check the link and try again."
         await db.originals.update_one({"id": original_id}, {"$set": {f"imports.{platform}": {
-            "state": "failed", "error": why[:300], "at": datetime.now(timezone.utc).isoformat(), **source}}})
+            "state": "failed", "error": why[:400], "at": datetime.now(timezone.utc).isoformat(), **source}}})
+
+
+async def originals_resume_imports():
+    """On startup: imports cut off by a restart (state still running) start again from their link."""
+    async for g in db.originals.find({"imports": {"$exists": True}}, {"_id": 0, "id": 1, "imports": 1}):
+        for platform, imp in (g.get("imports") or {}).items():
+            if (imp or {}).get("state") == "running" and imp.get("url"):
+                source = {k: v for k, v in imp.items() if k in ("source", "from", "repo", "tag", "asset")}
+                spawn(originals_import(g["id"], platform, imp["url"], imp.get("exe") or "", source))
 
 
 @api.post("/originals/{original_id}/builds/{platform}/link")
@@ -5476,7 +5565,7 @@ async def originals_build_from_link(original_id: str, platform: str, data: Origi
     if g.get("status") == "removed":
         raise HTTPException(409, "This game was removed by Productify.")
     try:
-        url, exe = gzo.direct_link(data.url), gzo.clean_exe_path(data.exe)
+        url, exe = gzo.direct_link(data.url), (gzo.clean_exe_path(data.exe) if data.exe.strip() else "")
     except ValueError as e:
         raise HTTPException(400, str(e))
     if ((g.get("imports") or {}).get(platform) or {}).get("state") == "running":
@@ -5485,6 +5574,22 @@ async def originals_build_from_link(original_id: str, platform: str, data: Origi
     spawn(originals_import(g["id"], platform, url, exe, {"source": "link", "from": urlparse(url).hostname}))
     await db.originals.update_one({"id": g["id"]}, {"$set": {f"imports.{platform}": {"state": "running", "source": "link"}}})
     return {"game": _original_owner_view(await db.originals.find_one({"id": g["id"]}, {"_id": 0}))}
+
+
+@api.put("/originals/{original_id}/builds/{platform}/exe")
+async def originals_pick_exe(original_id: str, platform: str, data: OriginalExeInput, user=Depends(current_user)):
+    """Set the file that starts the game, usually picked from the list of programs inside the build."""
+    g = await _my_original(original_id, user)
+    if platform not in gzo.PLATFORMS:
+        raise HTTPException(404, "Unknown platform")
+    try:
+        exe = gzo.clean_exe_path(data.exe)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    build = (g.get("pending") or {}).get(gzo.pending_key(f"builds.{platform}")) or (g.get("builds") or {}).get(platform)
+    if not build:
+        raise HTTPException(409, "Add a build for this platform first.")
+    return await _changed(g, {f"builds.{platform}": {**build, "exe": exe, "scan": None}})
 
 
 def _github_latest(repo: str) -> dict:
@@ -7447,6 +7552,10 @@ async def startup():
         logger.warning(f"Storage will retry on first upload: {e}")
     await seed()
     await remove_mock_listings()
+    try:
+        await originals_resume_imports()
+    except Exception as e:
+        logger.warning(f"Could not resume Originals imports: {e}")
     try:  # credit history and payments are looked up by user and by Razorpay order (2026-12-07)
         await db.credit_ledger.create_index([("user_id", 1), ("at", -1)])
         await db.gz_telemetry.create_index("instance_id")

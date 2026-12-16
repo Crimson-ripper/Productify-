@@ -2307,6 +2307,14 @@ header.topbar,.footer-grid{border:0!important}
 .gzo-import.run{color:#ffe7a3}
 .gzo-import.ok{color:var(--lime)}
 .gzo-import.bad{background:#3a1717;color:#ffb4a8}
+/* 2026-12-16: link-copy progress, start-file picker, 50 GB note */
+.gzo-import p{margin:0}
+.gzo-progress{height:6px;margin-top:8px;border-radius:99px;background:#1c1e22;overflow:hidden}
+.gzo-progress span{display:block;height:100%;background:var(--lime);transition:width .6s ease}
+.gzo-note{margin:6px 0 10px;padding:8px 12px;border-left:3px solid var(--lime);background:#23262b;color:#d8dccf;font-size:14px}
+.gzo-pick{display:grid;gap:6px;margin:8px 0;font-size:14px;color:#d8dccf}
+.gzo-pick.need{padding:10px 12px;background:#3a2f12;color:#ffe7a3}
+.gzo-pick select{max-width:100%}
 .gzo-import .spin{animation:spin 1s linear infinite;vertical-align:-2px}
 .gzo-hook{margin-top:12px}
 .gzo-hook summary{cursor:pointer;font-weight:700}

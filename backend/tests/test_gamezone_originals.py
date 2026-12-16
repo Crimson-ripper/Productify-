@@ -176,6 +176,42 @@ class RulesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gzo.inspect_zip(io.BytesIO(b"not a zip"), "x", "linux")
 
+    def test_share_links_and_pages(self):
+        self.assertEqual(gzo.direct_link("https://pixeldrain.com/u/Ab12Cd"), "https://pixeldrain.com/api/file/Ab12Cd?download")
+        self.assertTrue(gzo.direct_link("https://1drv.ms/u/s!AbC").startswith("https://api.onedrive.com/v1.0/shares/u!"))
+        with self.assertRaises(ValueError):
+            gzo.direct_link("https://gofile.io/d/xyz")
+        mf = '<a class="input popsok" aria-label="Download file" href="https://download1234.mediafire.com/abc/x/Game.rar">Download</a>'
+        self.assertEqual(gzo.resolve_page("https://www.mediafire.com/file/x/Game.rar/file", mf), "https://download1234.mediafire.com/abc/x/Game.rar")
+        gd = ('<form id="download-form" action="https://drive.usercontent.google.com/download" method="get">'
+              '<input type="hidden" name="id" value="FILEID"><input type="hidden" name="confirm" value="t">'
+              '<input type="hidden" name="uuid" value="u-1"></form>')
+        self.assertEqual(gzo.resolve_page("https://drive.usercontent.google.com/download?id=FILEID", gd),
+                         "https://drive.usercontent.google.com/download?id=FILEID&confirm=t&uuid=u-1")
+        self.assertEqual(gzo.resolve_page("https://example.com/x", "<html>ads</html>"), "")
+        self.assertIn("Copy link address", gzo.page_error("https://example.com/x"))
+        self.assertIn("support@productifynow.com", gzo.TOO_BIG)
+
+    def test_archive_kinds_and_7z_listing(self):
+        self.assertEqual([gzo.archive_kind(h) for h in (b"PK\x03\x04..", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07\x01", b"<html>")],
+                         ["zip", "7z", "rar", ""])
+        import py7zr
+        buf = io.BytesIO()
+        with py7zr.SevenZipFile(buf, "w") as z:
+            z.writestr(b"MZ" + b"x" * 64, "Star/Star.exe")
+            z.writestr(b"MZ", "Star/UnityCrashHandler64.exe")
+            z.writestr(b"d" * 10, "Star/data.pak")
+        buf.seek(0)
+        info = gzo.inspect_zip(buf, "", "windows", "7z")
+        self.assertEqual(info["programs"], ["Star/Star.exe", "Star/UnityCrashHandler64.exe"])
+        self.assertFalse(info["ok"])
+        self.assertIn("Pick the file that starts the game.", info["warnings"])
+
+    def test_prepare_script_unpacks_7z_and_rar(self):
+        sc = gzo.prepare_script("https://r2.example/b", "windows", "G/G.exe")
+        self.assertIn("377abcaf271c) KIND=7z", sc)
+        self.assertIn('unar -q -f -D -o "$D"', sc)
+
     def test_prepare_script_quotes_and_proton(self):
         win = gzo.prepare_script("https://r2.example/b.zip?X-Amz=1&y=2", "windows", "My Game/Run It.exe")
         self.assertIn("'https://r2.example/b.zip?X-Amz=1&y=2'", win)
@@ -370,14 +406,15 @@ class SessionTests(_Base):
 class ImportTests(_Base):
     def setUp(self):
         super().setUp()
-        self._dl = (server._download_to_r2, server._github_latest, server.spawn)
+        self._dl = (server._download_to_r2, server._github_latest, server.spawn, server._list_build)
         self.downloads = []
-        server._download_to_r2 = lambda url, key: self.downloads.append((url, key)) or 5000
+        server._download_to_r2 = lambda url, key, progress=None: self.downloads.append((url, key)) or (key + ".zip", 5000, "zip")
+        server._list_build = lambda key, platform: {"programs": ["Game/g.sh", "Game/tools/x.sh"], "kind": "zip", "unpacked_bytes": 9, "list_error": None}
         self.jobs = []
         server.spawn = self.jobs.append
 
     def tearDown(self):
-        server._download_to_r2, server._github_latest, server.spawn = self._dl
+        server._download_to_r2, server._github_latest, server.spawn, server._list_build = self._dl
         super().tearDown()
 
     def run_jobs(self):
@@ -397,7 +434,7 @@ class ImportTests(_Base):
         self.assertEqual((g["builds"]["linux"]["exe"], g["builds"]["linux"]["size"], g["imports"]["linux"]["state"]), ("Game/g.sh", 5000, "done"))
 
     def test_link_failure_is_reported(self):
-        def boom(url, key):
+        def boom(url, key, progress=None):
             raise ValueError("That link didn't give a .zip file (it may be a web page). Use a direct download link.")
         server._download_to_r2 = boom
         self.db.originals.rows.append(_game(status="draft", builds={}))
@@ -406,6 +443,46 @@ class ImportTests(_Base):
         self.run_jobs()
         self.assertEqual(self.db.originals.rows[0]["imports"]["windows"]["state"], "failed")
         self.assertNotIn("windows", self.db.originals.rows[0]["builds"])
+
+    def test_link_without_start_file_then_pick_from_list(self):
+        self.db.originals.rows.append(_game(status="draft", builds={}))
+        self.as_user("dev")
+        r = self.c.post("/api/originals/og-1/builds/linux/link", json={"url": "https://pixeldrain.com/u/abcd1234"})
+        self.assertEqual(r.status_code, 200)
+        self.run_jobs()
+        self.assertEqual(self.downloads[0][0], "https://pixeldrain.com/api/file/abcd1234?download")
+        b = self.c.get("/api/originals/studio/mine").json()["games"][0]["builds"]["linux"]
+        self.assertEqual((b["exe"], b["programs"][0]), ("", "Game/g.sh"))
+        self.assertEqual(self.c.put("/api/originals/og-1/builds/linux/exe", json={"exe": "../x"}).status_code, 400)
+        b = self.c.put("/api/originals/og-1/builds/linux/exe", json={"exe": "Game/g.sh"}).json()["game"]["builds"]["linux"]
+        self.assertEqual(b["exe"], "Game/g.sh")
+
+    def test_network_drop_is_retried(self):
+        calls = []
+
+        def flaky(url, key, progress=None):
+            calls.append(url)
+            if len(calls) == 1:
+                raise ConnectionError("reset")
+            return key + ".7z", 77, "7z"
+        server._download_to_r2 = flaky
+        sleep, server.asyncio.sleep = server.asyncio.sleep, (lambda s: sleep(0))
+        try:
+            self.db.originals.rows.append(_game(status="draft", builds={}))
+            self.as_user("dev")
+            self.c.post("/api/originals/og-1/builds/windows/link", json={"url": "https://example.com/g.7z", "exe": "G.exe"})
+            self.run_jobs()
+        finally:
+            server.asyncio.sleep = sleep
+        g = self.db.originals.rows[0]
+        self.assertEqual((len(calls), g["imports"]["windows"]["state"], g["builds"]["windows"]["key"][-3:]), (2, "done", ".7z"))
+
+    def test_mega_link_is_refused_with_advice(self):
+        self.db.originals.rows.append(_game(status="draft", builds={}))
+        self.as_user("dev")
+        r = self.c.post("/api/originals/og-1/builds/windows/link", json={"url": "https://mega.nz/file/abc#key"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("MEGA", r.json()["detail"])
 
     def test_github_release_becomes_update_of_live_game(self):
         self.db.originals.rows.append(_game())  # live, with a Windows build
