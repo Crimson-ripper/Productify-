@@ -5,6 +5,7 @@
 # Sunshine / player / WireGuard secrets), then gamezone-kiosk on every boot.
 # Every fix below was found on the E2E L4/T4 test VMs on 2026-11-27 (see ../STREAMING_TEST_PLAN.md).
 # Expects /root/gamezone-game-watchdog next to it: the watchdog heredoc from
+# Also expects /root/gamezone-window-keeper (keeps a running game in front; see that file).
 # ../vast_template/gamezone_kiosk_onstart.sh, extracted as-is.
 set +e
 export DEBIAN_FRONTEND=noninteractive
@@ -67,6 +68,7 @@ mkdir -p /opt/heroic && curl -fsSL -o /opt/heroic/Heroic.AppImage \
 
 log "KIOSK FILES"
 install -m 755 /root/gamezone-game-watchdog /usr/local/bin/gamezone-game-watchdog
+install -m 755 /root/gamezone-window-keeper /usr/local/bin/gamezone-window-keeper   # brings a minimized game back (no taskbar in the kiosk)
 install -m 755 /root/gamezone-refresh /usr/local/bin/gamezone-refresh
 install -d -o $PLAYER -g $PLAYER /home/$PLAYER/.config /home/$PLAYER/.config/openbox /home/$PLAYER/.config/sunshine
 cat > /home/$PLAYER/.config/openbox/rc.xml <<'EOF'
@@ -106,6 +108,7 @@ pulseaudio --start --exit-idle-time=-1
 openbox --config-file "$HOME/.config/openbox/rc.xml" &
 unclutter -idle 2 &
 /usr/local/bin/gamezone-game-watchdog > /tmp/gamezone-watchdog.log 2>&1 &
+/usr/local/bin/gamezone-window-keeper > /tmp/gamezone-window-keeper.log 2>&1 &
 exec /usr/bin/sunshine "$HOME/.config/sunshine/sunshine.conf" > /tmp/sunshine.log 2>&1
 EOF
 chmod 755 /usr/local/bin/gamezone-session

@@ -49,7 +49,7 @@ export DEBIAN_FRONTEND=noninteractive
 # The image ships without apt lists, so installs fail until an update; tolerate flaky third-party repos.
 apt-get -o DPkg::Lock::Timeout=600 update -qq || true
 # picom: Steam's Big Picture UI fails to draw (GLXBadPixmap) without a compositor (2026-11-09).
-apt-get -o DPkg::Lock::Timeout=600 install -y -qq openbox x11-xserver-utils unclutter wireguard-tools iptables picom xdotool >/dev/null || true
+apt-get -o DPkg::Lock::Timeout=600 install -y -qq openbox x11-xserver-utils unclutter wireguard-tools iptables picom xdotool x11-utils >/dev/null || true
 # 2026-11-10: always installed, so players can pick Epic as well as Steam.
 if [ -z "${GZ_HEROIC_VERSION:-}" ]; then
   GZ_HEROIC_VERSION=$(curl -fsSL https://api.github.com/repos/Heroic-Games-Launcher/HeroicGamesLauncher/releases/latest \
@@ -151,6 +151,53 @@ while true; do
 done
 EOF
 chmod 755 /usr/local/bin/gamezone-game-watchdog
+cat > /usr/local/bin/gamezone-window-keeper <<'EOF'
+#!/bin/bash
+# Gamezone window keeper (2026-12-16). The kiosk has no taskbar, so a game that gets minimized
+# (focus loss, Alt+Tab, a launcher popping up) can't be brought back by the player: they only see
+# Heroic or Steam while the game keeps running behind it (found with Genshin Impact via Heroic on E2E).
+# Every 2 s: if a game window exists (big, and not Steam's, Heroic's or the desktop's own) and it is
+# minimized, or a launcher window has focus instead, map it, raise it and focus it again, full screen.
+# Runs in the player's X session. Every restore is logged to /tmp/gamezone-window-keeper.log.
+
+is_launcher() {
+  case "$1" in *heroic*|*steamwebhelper*|*'"steam"'*|*openbox*|*picom*|*xdg-desktop-portal*|*sunshine*) return 0 ;; esac
+  return 1
+}
+
+game_window() {
+  local w cls info wd
+  for w in $(xdotool search --name "." 2>/dev/null); do
+    cls=$(xprop -id "$w" WM_CLASS 2>/dev/null | tr 'A-Z' 'a-z')
+    case "$cls" in *'"'*) ;; *) continue ;; esac
+    is_launcher "$cls" && continue
+    info=$(xwininfo -id "$w" 2>/dev/null)
+    wd=$(echo "$info" | sed -n 's/.*Width: *\([0-9]*\).*/\1/p')
+    [ "${wd:-0}" -ge 640 ] || continue                          # skip IME / helper / status windows
+    xprop -id "$w" WM_STATE 2>/dev/null | grep -q "window state" || continue   # never managed: not a real top window
+    echo "$w"; return
+  done
+}
+
+while true; do
+  sleep 2
+  g=$(game_window); [ -n "$g" ] || continue
+  state=$(xprop -id "$g" WM_STATE _NET_WM_STATE 2>/dev/null)
+  active=$(xdotool getactivewindow 2>/dev/null)
+  reason=""
+  if echo "$state" | grep -q -E "Iconic|_NET_WM_STATE_HIDDEN"; then
+    reason="minimized"
+  elif [ -n "$active" ] && [ "$active" != "$g" ] && is_launcher "$(xprop -id "$active" WM_CLASS 2>/dev/null | tr 'A-Z' 'a-z')"; then
+    reason="behind the launcher"
+  fi
+  [ -n "$reason" ] || continue
+  xdotool windowmap "$g" 2>/dev/null
+  xdotool windowactivate --sync "$g" 2>/dev/null
+  xdotool windowraise "$g" 2>/dev/null
+  echo "$(date -Is) restored $g ($(xdotool getwindowname "$g" 2>/dev/null)): was $reason"
+done
+EOF
+chmod 755 /usr/local/bin/gamezone-window-keeper
 
 cat > /usr/local/bin/gamezone-session <<EOF
 #!/bin/bash
@@ -163,6 +210,7 @@ picom -b --backend xrender 2>/dev/null || true
 # started in testing, 2026-11-09).
 /usr/bin/sunshine > /tmp/sunshine.log 2>&1 &
 /usr/local/bin/gamezone-game-watchdog > /tmp/gamezone-watchdog.log 2>&1 &
+/usr/local/bin/gamezone-window-keeper > /tmp/gamezone-window-keeper.log 2>&1 &
 while true; do sleep 3600; done
 EOF
 chmod 755 /usr/local/bin/gamezone-session
