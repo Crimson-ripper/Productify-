@@ -2060,6 +2060,39 @@ async def leads_waitlist(body: WaitlistInput, request: Request):
     return await save_lead("waitlist", data, request)
 
 
+class AvailabilityAlertInput(BaseModel):
+    """Short "tell me when GPUs are available" form under the Rent compute cost calculator."""
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(default="", max_length=254)
+    whatsapp: str = Field(default="", max_length=40)
+    workload: str = Field(default="", max_length=500)
+    gpu_needed: str = Field(default="", max_length=200)
+    consent: bool
+    website: str = Field(default="", max_length=200)
+    source: str = Field(default="", max_length=200)
+    campaign: str = Field(default="", max_length=200)
+
+
+LEAD_PHONE_RE = re.compile(r"^\+?[0-9][0-9 ()-]{6,24}$")
+
+
+@api.post("/leads/availability")
+async def leads_availability(body: AvailabilityAlertInput, request: Request):
+    """Stored as a renter waitlist lead (kind "waitlist", role "other"); WhatsApp goes in "contact"."""
+    email, phone = body.email.strip().lower(), body.whatsapp.strip()
+    if not email and not phone:
+        raise HTTPException(status_code=422, detail="Please give an email address or a WhatsApp number.")
+    if email and not LEAD_EMAIL_RE.match(email):
+        raise HTTPException(status_code=422, detail="Please enter a valid email address.")
+    if phone and not LEAD_PHONE_RE.match(phone):
+        raise HTTPException(status_code=422, detail="Please enter a WhatsApp number with country code, e.g. +1 555 123 4567.")
+    data = body.model_dump() if hasattr(body, "model_dump") else body.dict()
+    data.pop("whatsapp", None)
+    data.update(email=email, contact=f"WhatsApp {phone}" if phone else "", role="other",
+                campaign=data.get("campaign") or "rent_calculator", wants="availability_alert")
+    return await save_lead("waitlist", data, request)
+
+
 @api.post("/leads/provider")
 async def leads_provider(body: ProviderApplicationInput, request: Request):
     if body.entity not in {"individual", "business"}:

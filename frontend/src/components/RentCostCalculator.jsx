@@ -4,6 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { ctaProps } from "@/lib/analytics";
 import { ROUTES } from "@/lib/routes";
 import { useLocalPrice } from "@/lib/localPrice";
+import AvailabilityAlert from "@/components/AvailabilityAlert";
 import "./RentCostCalculator.css";
 
 // EXAMPLE FIGURES ONLY (CLAUDE.md §3 rule 2). Not live prices.
@@ -199,6 +200,7 @@ export default function RentCostCalculator() {
           <span className="ec-hint ec-center">GPU renting is opening to waitlist members first.</span>
         </div>
       </div>
+      <AvailabilityAlert workload={work === "custom" ? (custom.trim() || "Something else") : w.t} gpu={`${gpu.n} (${gpu.v} GB)`} />
       <p className="ec-fine">Estimate only, using example prices. You pay by the second for the time your instance runs, at the price shown before you start. Payments are in test mode during the closed beta.</p>
     </div>
   );
