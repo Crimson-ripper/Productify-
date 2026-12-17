@@ -6,6 +6,13 @@ import "@/index.css";
 import App from "@/App";
 import { initAnalytics } from "@/lib/analytics";
 import { captureAttribution } from "@/lib/attribution";
+import { THEME_A } from "@/lib/features";
+
+// Redesign option A: light theme for the main site (styles are scoped to html.theme-a).
+if (THEME_A) {
+  document.documentElement.classList.add("theme-a");
+  import("@/theme-a.css");
+}
 
 captureAttribution();
 initAnalytics();

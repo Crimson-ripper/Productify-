@@ -1,4 +1,5 @@
-import { Link } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { ArrowRight, Check, X } from "lucide-react";
 import SEO from "@/components/SEO";
 import { ctaProps } from "@/lib/analytics";
@@ -32,6 +33,11 @@ const FAQ = [
 ];
 
 export default function RentCompute() {
+  // Links from other pages ("Join the renter waitlist") land on the calculator's details form.
+  const { state } = useLocation();
+  useEffect(() => {
+    if (state?.scrollTo) setTimeout(() => document.getElementById(state.scrollTo)?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+  }, [state]);
   return (
     <>
       <SEO

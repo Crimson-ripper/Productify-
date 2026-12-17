@@ -5,6 +5,8 @@ import { api } from "@/lib/api";
 import { ctaProps } from "@/lib/analytics";
 import { ROUTES } from "@/lib/routes";
 import SEO from "@/components/SEO";
+import { THEME_A } from "@/lib/features";
+import HomeA from "@/pages/HomeA";
 
 // Redesign prototype v2 (branch redesign-prototype).
 // Direction: "dressed as something else" — GPU rental art-directed like a graphics-card launch.
@@ -302,6 +304,11 @@ function Reply() {
 }
 
 export default function Home() {
+  if (THEME_A) return <HomeA />;
+  return <HomeClassic />;
+}
+
+function HomeClassic() {
   const [online, setOnline] = useState(null);
   useReveal();
   useEffect(() => {
