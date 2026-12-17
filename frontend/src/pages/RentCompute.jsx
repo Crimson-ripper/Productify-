@@ -3,6 +3,7 @@ import { ArrowRight, Check, X } from "lucide-react";
 import SEO from "@/components/SEO";
 import { ctaProps } from "@/lib/analytics";
 import { ROUTES } from "@/lib/routes";
+import RentCostCalculator from "@/components/RentCostCalculator";
 
 const SUPPORTED = [
   "Python and PyTorch on an NVIDIA GPU",
@@ -82,6 +83,13 @@ export default function RentCompute() {
         <ol className="hm-steps">
           {STEPS.map(([t, d], i) => <li key={t}><span className="hm-step-n">{i + 1}</span><b>{t}</b><p>{d}</p></li>)}
         </ol>
+      </section>
+
+      <section className="lp-section" aria-labelledby="lp-calc">
+        <div className="eyebrow">Cost calculator</div>
+        <h2 id="lp-calc">What will my work cost?</h2>
+        <p className="lp-small">Pick what you want to run and how often. You'll see a cost estimate and how far your credits go.</p>
+        <RentCostCalculator />
       </section>
 
       <section className="lp-section lp-tint" aria-labelledby="lp-pricing">
