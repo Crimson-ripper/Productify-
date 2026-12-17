@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import SEO from "@/components/SEO";
 import LeadForm from "@/components/LeadForm";
@@ -23,9 +23,12 @@ const FIELDS = [
 ];
 
 export default function Waitlist() {
-  const [done, setDone] = useState(false);
-  // Prefill from the Rent compute cost calculator (?workload=…&gpu=…).
+  // ?joined=1: arrived from the Rent compute calculator after joining there.
   const [sp] = useSearchParams();
+  const { state } = useLocation();
+  const [done, setDone] = useState(sp.get("joined") === "1");
+  const via = state?.via || "email";
+  // Prefill from the Rent compute cost calculator (?workload=…&gpu=…).
   const pre = { workload: (sp.get("workload") || "").slice(0, 500), gpu_needed: (sp.get("gpu") || "").slice(0, 100) };
   const fields = FIELDS.map((f) => (pre[f.name] ? { ...f, default: pre[f.name] } : f));
   return (
@@ -40,7 +43,7 @@ export default function Waitlist() {
         <div className="eyebrow">Renter waitlist · closed beta</div>
         <h1>{done ? "You're on the waitlist" : "Join the renter waitlist"}</h1>
         <p>{done
-          ? "Thanks. We'll email you when there's a machine that fits what you need. We won't share your details or send marketing."
+          ? `Thanks${state?.name ? `, ${state.name}` : ""}. We'll ${via === "whatsapp" ? "message you on WhatsApp" : via === "both" ? "message you by email and WhatsApp" : "email you"} when there's a machine that fits what you need. We won't share your details or send marketing.`
           : "Tell us what you need to run. It takes about a minute."}</p>
       </section>
       <section className="lp-section lf-wrap">

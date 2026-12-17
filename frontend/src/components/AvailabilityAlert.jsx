@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { track } from "@/lib/analytics";
 import { getAttribution } from "@/lib/attribution";
@@ -16,6 +16,7 @@ export default function AvailabilityAlert({ workload, gpu, estimate }) {
   const [status, setStatus] = useState("idle"); // idle | sending | done | error
   const [serverError, setServerError] = useState("");
   const honeypot = useRef(null);
+  const navigate = useNavigate();
   const set = (k) => (e) => setV((o) => ({ ...o, [k]: e.target.value }));
 
   const validate = () => {
@@ -43,6 +44,9 @@ export default function AvailabilityAlert({ workload, gpu, estimate }) {
       await api.post("/leads/availability", { ...v, workload, gpu_needed: gpu, monthly_spend: estimate || "", ...getAttribution(), consent, website: honeypot.current?.value || "" });
       track("form_success", { form: FORM });
       setStatus("done");
+      // Show the waitlist confirmation page.
+      navigate("/waitlist?joined=1", { state: { name: v.name.trim().split(" ")[0], via: v.email.trim() && v.whatsapp.trim() ? "both" : v.whatsapp.trim() ? "whatsapp" : "email" } });
+      window.scrollTo(0, 0);
     } catch (err) {
       setStatus("error");
       setServerError(err?.response?.data?.detail && typeof err.response.data.detail === "string" ? err.response.data.detail : "Something went wrong. Please try again.");
