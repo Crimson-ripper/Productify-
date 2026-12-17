@@ -75,3 +75,4 @@
 .ec-result .aa{display:grid;gap:12px;border-top:1px solid var(--ec-line);padding-top:16px}
 .ec-result .aa-grid{grid-template-columns:1fr}
 .ec-result .aa .ec-cta{max-width:none}
+#lp-calc{scroll-margin-top:96px}

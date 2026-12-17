@@ -192,7 +192,7 @@ export default function RentCostCalculator() {
             The free ${FREE_CREDIT} credit covers about <b>{hm(r.freeHrs)}</b> on this GPU.{" "}
             {r.total <= FREE_CREDIT ? "That's enough for this estimate." : pack ? `The ${pack.n} pack ($${pack.pay} for $${pack.get} of credit) would cover it.` : `That's more than our biggest pack ($${PACKS[PACKS.length - 1].get} of credit); you'd top up more than once.`}
           </div>
-          <AvailabilityAlert workload={work === "custom" ? (custom.trim() || "Something else") : w.t} gpu={`${gpu.n} (${gpu.v} GB)`} estimate={`${usd(r.total)} ${label}`} />
+          <AvailabilityAlert workload={work === "custom" ? (custom.trim() || "Something else") : w.t} gpu={`${gpu.n} (${gpu.v} GB)`} estimate={`${usd(r.total)} ${label}`} frequency={period === "once" ? "One run" : `${runs} sessions a week, ${hm(hours)} each`} />
         </div>
       </div>
       <p className="ec-fine">Estimate only, using example prices. You pay by the second for the time your instance runs, at the price shown before you start. Payments are in test mode during the closed beta.</p>

@@ -9,8 +9,10 @@ const PHONE_RE = /^\+?[0-9][0-9 ()-]{6,24}$/;
 const FORM = "availability_alert";
 
 // "Tell me when GPUs are available": name + email and/or WhatsApp, under the Rent compute calculator.
-export default function AvailabilityAlert({ workload, gpu, estimate }) {
-  const [v, setV] = useState({ name: "", email: "", whatsapp: "" });
+const ROLES = [["independent_dev", "Independent developer"], ["startup", "Startup"], ["research", "Research / student"], ["3d_artist", "3D artist"], ["other", "Other"]];
+
+export default function AvailabilityAlert({ workload, gpu, estimate, frequency }) {
+  const [v, setV] = useState({ name: "", email: "", whatsapp: "", role: "", region: "", current_provider: "" });
   const [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState("idle"); // idle | sending | done | error
@@ -41,7 +43,7 @@ export default function AvailabilityAlert({ workload, gpu, estimate }) {
     track("waitlist_submit", { form: FORM });
     setStatus("sending"); setServerError("");
     try {
-      await api.post("/leads/availability", { ...v, workload, gpu_needed: gpu, monthly_spend: estimate || "", ...getAttribution(), consent, website: honeypot.current?.value || "" });
+      await api.post("/leads/availability", { ...v, workload, gpu_needed: gpu, monthly_spend: estimate || "", frequency: frequency || "", ...getAttribution(), consent, website: honeypot.current?.value || "" });
       track("form_success", { form: FORM });
       setStatus("done");
       // Show the waitlist confirmation page.
@@ -76,6 +78,12 @@ export default function AvailabilityAlert({ workload, gpu, estimate }) {
         <div className="ec-field"><label htmlFor="aa-name">Name</label><input id="aa-name" autoComplete="name" value={v.name} onChange={set("name")} maxLength={120} {...inv("name")} />{err("name")}</div>
         <div className="ec-field"><label htmlFor="aa-email">Email</label><input id="aa-email" type="email" autoComplete="email" value={v.email} onChange={set("email")} maxLength={254} {...inv("email")} />{err("email")}</div>
         <div className="ec-field"><label htmlFor="aa-whatsapp">WhatsApp number</label><input id="aa-whatsapp" type="tel" autoComplete="tel" placeholder="+1 555 123 4567" value={v.whatsapp} onChange={set("whatsapp")} maxLength={40} {...inv("whatsapp")} />{err("whatsapp")}</div>
+      </div>
+      <div className="aa-grid aa-more">
+        <div className="ec-field"><label htmlFor="aa-role">Role <span className="ec-hint">(optional)</span></label>
+          <select id="aa-role" value={v.role} onChange={set("role")}><option value="">Choose…</option>{ROLES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></div>
+        <div className="ec-field"><label htmlFor="aa-region">Your country or region <span className="ec-hint">(optional)</span></label><input id="aa-region" autoComplete="country-name" value={v.region} onChange={set("region")} maxLength={120} /></div>
+        <div className="ec-field"><label htmlFor="aa-current">What do you use now? <span className="ec-hint">(optional)</span></label><input id="aa-current" placeholder="Your laptop, a cloud provider, nothing yet…" value={v.current_provider} onChange={set("current_provider")} maxLength={200} /></div>
       </div>
       <input ref={honeypot} name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="aa-hp" />
       <label className="aa-consent">

@@ -2068,6 +2068,10 @@ class AvailabilityAlertInput(BaseModel):
     workload: str = Field(default="", max_length=500)
     gpu_needed: str = Field(default="", max_length=200)
     monthly_spend: str = Field(default="", max_length=100)  # the calculator's estimate, e.g. "$27.04 per month"
+    role: str = Field(default="", max_length=40)
+    frequency: str = Field(default="", max_length=100)
+    region: str = Field(default="", max_length=120)
+    current_provider: str = Field(default="", max_length=200)
     consent: bool
     website: str = Field(default="", max_length=200)
     source: str = Field(default="", max_length=200)
@@ -2089,7 +2093,7 @@ async def leads_availability(body: AvailabilityAlertInput, request: Request):
         raise HTTPException(status_code=422, detail="Please enter a WhatsApp number with country code, e.g. +1 555 123 4567.")
     data = body.model_dump() if hasattr(body, "model_dump") else body.dict()
     data.pop("whatsapp", None)
-    data.update(email=email, contact=f"WhatsApp {phone}" if phone else "", role="other",
+    data.update(email=email, contact=f"WhatsApp {phone}" if phone else "", role=body.role if body.role in LEAD_ROLES else "other",
                 campaign=data.get("campaign") or "rent_calculator", wants="availability_alert")
     return await save_lead("waitlist", data, request)
 
