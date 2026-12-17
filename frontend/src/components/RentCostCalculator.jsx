@@ -18,13 +18,21 @@ const GPUS = [
   { n: "RTX 4090", v: 24, p: 0.45 },
   { n: "RTX 5090", v: 32, p: 0.7 },
 ];
-// What people usually run, the VRAM it tends to need, and typical hours per run (rough guide, not measured).
+// What people usually run, the VRAM it tends to need, typical hours per run, and the GPUs we suggest
+// (good = best value that fits, fast = quicker / more headroom). Rough guide, not measured.
 const WORK = [
-  { k: "notebook", t: "Learning / notebooks", vram: 8, hrs: 2 },
-  { k: "inference", t: "Run or test a model", vram: 12, hrs: 2 },
-  { k: "lora", t: "Fine-tune (LoRA, up to ~7B)", vram: 16, hrs: 4 },
-  { k: "train", t: "Train a model", vram: 24, hrs: 8 },
-  { k: "custom", t: "Something else", vram: 8, hrs: 3 },
+  { k: "notebook", t: "Learning / Jupyter notebooks", vram: 8, hrs: 2, good: "RTX 3060", fast: "RTX 4060 Ti", why: "Courses, tutorials and small experiments fit easily in 8–12 GB." },
+  { k: "inference", t: "Run or test a model", vram: 12, hrs: 2, good: "RTX 3060", fast: "RTX 4080", why: "Most small and medium models (up to about 7B, quantised) run in 12–16 GB." },
+  { k: "llm", t: "Chat with a large language model (13B+)", vram: 24, hrs: 3, good: "RTX 3090", fast: "RTX 4090", why: "13B and bigger models need about 24 GB to load, even when quantised." },
+  { k: "image", t: "Image generation (Stable Diffusion, FLUX)", vram: 12, hrs: 2, good: "RTX 4070", fast: "RTX 4090", why: "SDXL runs well in 12 GB; FLUX and big batches are happier with 24 GB." },
+  { k: "video", t: "Video generation", vram: 24, hrs: 4, good: "RTX 3090", fast: "RTX 5090", why: "Video models are memory-hungry: 24 GB is a sensible minimum." },
+  { k: "speech", t: "Speech and audio (transcription, text-to-speech)", vram: 8, hrs: 2, good: "RTX 3060", fast: "RTX 4070", why: "Whisper and most voice models need under 10 GB." },
+  { k: "lora", t: "Fine-tune a model (LoRA, up to ~7B)", vram: 16, hrs: 4, good: "RTX 4060 Ti", fast: "RTX 3090", why: "LoRA on a 7B model fits in 16 GB; 24 GB lets you use bigger batches." },
+  { k: "lora13", t: "Fine-tune a bigger model (13B+)", vram: 24, hrs: 6, good: "RTX 3090", fast: "RTX 5090", why: "13B fine-tuning needs 24 GB or more, even with LoRA." },
+  { k: "vision", t: "Computer vision (detection, segmentation)", vram: 12, hrs: 4, good: "RTX 3060", fast: "RTX 4080", why: "YOLO-style and segmentation training fits in 12–16 GB." },
+  { k: "train", t: "Train a model from scratch", vram: 24, hrs: 8, good: "RTX 3090", fast: "RTX 4090", why: "Training is long: more memory and a faster card save hours." },
+  { k: "data", t: "Data science / GPU-accelerated analytics", vram: 8, hrs: 3, good: "RTX 3060", fast: "RTX 4070", why: "GPU dataframes and XGBoost run well on mid-range cards." },
+  { k: "custom", t: "Something else", vram: 8, hrs: 3, good: "RTX 3060", fast: "RTX 4090", why: "Tell us what you want to do and we'll help you choose." },
 ];
 const PERIODS = [
   { k: "once", t: "One run", mult: 0 },
@@ -36,6 +44,7 @@ const FREE_CREDIT = 2;
 const PACKS = [{ n: "Starter", pay: 20, get: 21 }, { n: "Builder", pay: 50, get: 53 }];
 
 const INFO = {
+  pref: "If you already know which GPU you want, pick it here. Otherwise keep our recommendation.",
   work: "Pick what you want to do. We suggest a GPU with enough memory (VRAM) for it. It's a rough guide: bigger models need more memory.",
   gpu: "The graphics card your code runs on. VRAM is its memory: the model and data must fit in it. Each GPU model has one fixed hourly price.",
   hours: "How long your instance runs for each session. You pay by the second, so 1 h 30 min costs exactly 1.5 hours. Stop it when you're done.",
@@ -62,8 +71,10 @@ export default function RentCostCalculator() {
   const [work, setWork] = useState("lora");
   const w = WORK.find((x) => x.k === work);
   const fits = (g) => g.v >= w.vram;
-  const firstFit = (wk) => Math.max(0, GPUS.findIndex((g) => g.v >= wk.vram));
-  const [gpuIdx, setGpuIdx] = useState(() => firstFit(w));
+  const idxOf = (n) => Math.max(0, GPUS.findIndex((g) => g.n === n));
+  const [pref, setPref] = useState("rec");      // "rec" = use our recommendation, else a GPU index
+  const [custom, setCustom] = useState("");
+  const gpuIdx = pref === "rec" ? idxOf(w.good) : +pref;
   const gpu = GPUS[gpuIdx];
   const [hours, setHours] = useState(w.hrs);
   const [runs, setRuns] = useState(3);
@@ -76,7 +87,6 @@ export default function RentCostCalculator() {
   const pickWork = (k) => {
     const nw = WORK.find((x) => x.k === k);
     setWork(k); setHours(nw.hrs);
-    if (gpu.v < nw.vram) setGpuIdx(firstFit(nw));
   };
 
   const r = useMemo(() => {
@@ -105,15 +115,39 @@ export default function RentCostCalculator() {
             <select id="rc-work" value={work} onChange={(e) => pickWork(e.target.value)}>
               {WORK.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}
             </select>
-            <span className="ec-hint">Usually needs about {w.vram} GB of VRAM or more.</span>
           </div>
+          {work === "custom" && (
+            <div className="ec-field">
+              <label htmlFor="rc-custom">What do you want to use it for?</label>
+              <textarea id="rc-custom" rows={3} maxLength={500} value={custom} onChange={(e) => setCustom(e.target.value)}
+                placeholder="For example: render a Blender scene, run a physics simulation, test my game's AI…" />
+              <span className="ec-hint">We'll send this with your waitlist request so we can suggest the right GPU.</span>
+            </div>
+          )}
+
+          <div className="ec-rec" aria-live="polite">
+            <div className="ec-eyebrow">Recommended for this work</div>
+            {[["good", "Best value", w.good], ["fast", "Faster", w.fast]].map(([k, tag, n]) => {
+              const g = GPUS[idxOf(n)];
+              const on = gpuIdx === idxOf(n);
+              return (
+                <button key={k} type="button" className="ec-recopt" aria-pressed={on} onClick={() => setPref(k === "good" ? "rec" : String(idxOf(n)))}>
+                  <span className="ec-rectag">{tag}</span>
+                  <b>{g.n}</b> <span className="ec-hint">{g.v} GB · ${g.p.toFixed(2)}/h</span>
+                </button>
+              );
+            })}
+            <span className="ec-hint">{w.why} Needs about {w.vram} GB of VRAM or more.</span>
+          </div>
+
           <div className="ec-field">
-            <Label htmlFor="rc-gpu" id="gpu" open={open.gpu} onToggle={() => toggle("gpu")}>GPU</Label>
-            {info("gpu")}
-            <select id="rc-gpu" value={gpuIdx} onChange={(e) => setGpuIdx(+e.target.value)}>
+            <Label htmlFor="rc-gpu" id="pref" open={open.pref} onToggle={() => toggle("pref")}>Your preferred GPU</Label>
+            {info("pref")}
+            <select id="rc-gpu" value={pref === "rec" ? "rec" : String(gpuIdx)} onChange={(e) => setPref(e.target.value)}>
+              <option value="rec">No preference: use the recommended ({w.good})</option>
               {GPUS.map((g, i) => <option key={g.n} value={i}>{g.n} · {g.v} GB · ${g.p.toFixed(2)}/h{fits(g) ? "" : " (may be too small)"}</option>)}
             </select>
-            {!fits(gpu) && <span className="ec-hint" style={{ color: "#b45309" }}>This GPU may not have enough memory for this work.</span>}
+            {!fits(gpu) && <span className="ec-hint" style={{ color: "#ffb86b" }}>This GPU may not have enough memory for this work.</span>}
           </div>
 
           <div className="ec-eyebrow">How much you'll use it</div>
@@ -161,7 +195,7 @@ export default function RentCostCalculator() {
             The free ${FREE_CREDIT} credit covers about <b>{hm(r.freeHrs)}</b> on this GPU.{" "}
             {r.total <= FREE_CREDIT ? "That's enough for this estimate." : pack ? `The ${pack.n} pack ($${pack.pay} for $${pack.get} of credit) would cover it.` : `That's more than our biggest pack ($${PACKS[PACKS.length - 1].get} of credit); you'd top up more than once.`}
           </div>
-          <Link to={ROUTES.waitlist} className="primary-button ec-cta" {...ctaProps("rent_calculator_waitlist")}>Join the waitlist <ArrowRight size={17} /></Link>
+          <Link to={`${ROUTES.waitlist}?${new URLSearchParams({ workload: work === "custom" ? (custom.trim() || "Something else") : w.t, gpu: `${gpu.n} (${gpu.v} GB)` })}`} className="primary-button ec-cta" {...ctaProps("rent_calculator_waitlist")}>Join the waitlist <ArrowRight size={17} /></Link>
           <span className="ec-hint ec-center">GPU renting is opening to waitlist members first.</span>
         </div>
       </div>

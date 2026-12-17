@@ -51,3 +51,10 @@
 .ec-cta{justify-content:center;width:100%}
 .ec-fine{margin:0;font-size:13px;color:var(--ec-fg2);max-width:80ch}
 .ec-title{margin:72px 0 0;font:800 clamp(28px,3vw,44px)/1 "Archivo",sans-serif;font-stretch:62%;text-transform:uppercase;color:var(--x-fg,#f2f2ee)}
+.ec textarea{font:inherit;font-size:15px;width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--ec-line);background:var(--ec-in);color:var(--ec-fg);resize:vertical}
+.ec textarea:focus-visible{outline:2px solid var(--ec-acc);outline-offset:2px}
+.ec-rec{display:grid;gap:8px;background:var(--ec-in);padding:14px;border-left:3px solid var(--ec-acc)}
+.ec-recopt{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;text-align:left;font:inherit;font-size:15px;color:var(--ec-fg);background:transparent;border:1px solid var(--ec-line);padding:10px 12px;cursor:pointer}
+.ec-recopt[aria-pressed=true]{border-color:var(--ec-acc);background:rgba(200,240,76,.08)}
+.ec-rectag{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;background:var(--ec-acc);color:#0a0a0b;padding:2px 7px}
+.ec-recopt:focus-visible{outline:2px solid var(--ec-acc);outline-offset:2px}

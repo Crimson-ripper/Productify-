@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import SEO from "@/components/SEO";
 import LeadForm from "@/components/LeadForm";
@@ -24,6 +24,10 @@ const FIELDS = [
 
 export default function Waitlist() {
   const [done, setDone] = useState(false);
+  // Prefill from the Rent compute cost calculator (?workload=…&gpu=…).
+  const [sp] = useSearchParams();
+  const pre = { workload: (sp.get("workload") || "").slice(0, 500), gpu_needed: (sp.get("gpu") || "").slice(0, 100) };
+  const fields = FIELDS.map((f) => (pre[f.name] ? { ...f, default: pre[f.name] } : f));
   return (
     <>
       <SEO
@@ -51,7 +55,7 @@ export default function Waitlist() {
           </div>
         ) : (
           <LeadForm
-            fields={FIELDS}
+            fields={fields}
             endpoint="/leads/waitlist"
             submitEvent="waitlist_submit"
             formName="waitlist"
