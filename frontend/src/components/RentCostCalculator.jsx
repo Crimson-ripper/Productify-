@@ -1,8 +1,4 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
-import { ctaProps } from "@/lib/analytics";
-import { ROUTES } from "@/lib/routes";
 import { useLocalPrice } from "@/lib/localPrice";
 import AvailabilityAlert from "@/components/AvailabilityAlert";
 import "./RentCostCalculator.css";
@@ -196,11 +192,9 @@ export default function RentCostCalculator() {
             The free ${FREE_CREDIT} credit covers about <b>{hm(r.freeHrs)}</b> on this GPU.{" "}
             {r.total <= FREE_CREDIT ? "That's enough for this estimate." : pack ? `The ${pack.n} pack ($${pack.pay} for $${pack.get} of credit) would cover it.` : `That's more than our biggest pack ($${PACKS[PACKS.length - 1].get} of credit); you'd top up more than once.`}
           </div>
-          <Link to={`${ROUTES.waitlist}?${new URLSearchParams({ workload: work === "custom" ? (custom.trim() || "Something else") : w.t, gpu: `${gpu.n} (${gpu.v} GB)` })}`} className="primary-button ec-cta" {...ctaProps("rent_calculator_waitlist")}>Join the waitlist <ArrowRight size={17} /></Link>
-          <span className="ec-hint ec-center">GPU renting is opening to waitlist members first.</span>
+          <AvailabilityAlert workload={work === "custom" ? (custom.trim() || "Something else") : w.t} gpu={`${gpu.n} (${gpu.v} GB)`} estimate={`${usd(r.total)} ${label}`} />
         </div>
       </div>
-      <AvailabilityAlert workload={work === "custom" ? (custom.trim() || "Something else") : w.t} gpu={`${gpu.n} (${gpu.v} GB)`} />
       <p className="ec-fine">Estimate only, using example prices. You pay by the second for the time your instance runs, at the price shown before you start. Payments are in test mode during the closed beta.</p>
     </div>
   );

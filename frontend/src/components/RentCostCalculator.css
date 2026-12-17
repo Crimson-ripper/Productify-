@@ -72,3 +72,6 @@
 .aa-done p{margin:0;font-size:16px}
 .ec .aa input:not([type=checkbox]){height:46px;margin:0;padding:10px 12px;font-size:15px;border:1px solid var(--ec-line);background:var(--ec-in);color:var(--ec-fg);border-radius:0;box-shadow:none}
 .aa-grid .ec-field{align-content:start}
+.ec-result .aa{display:grid;gap:12px;border-top:1px solid var(--ec-line);padding-top:16px}
+.ec-result .aa-grid{grid-template-columns:1fr}
+.ec-result .aa .ec-cta{max-width:none}

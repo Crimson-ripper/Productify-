@@ -2067,6 +2067,7 @@ class AvailabilityAlertInput(BaseModel):
     whatsapp: str = Field(default="", max_length=40)
     workload: str = Field(default="", max_length=500)
     gpu_needed: str = Field(default="", max_length=200)
+    monthly_spend: str = Field(default="", max_length=100)  # the calculator's estimate, e.g. "$27.04 per month"
     consent: bool
     website: str = Field(default="", max_length=200)
     source: str = Field(default="", max_length=200)

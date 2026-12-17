@@ -9,7 +9,7 @@ const PHONE_RE = /^\+?[0-9][0-9 ()-]{6,24}$/;
 const FORM = "availability_alert";
 
 // "Tell me when GPUs are available": name + email and/or WhatsApp, under the Rent compute calculator.
-export default function AvailabilityAlert({ workload, gpu }) {
+export default function AvailabilityAlert({ workload, gpu, estimate }) {
   const [v, setV] = useState({ name: "", email: "", whatsapp: "" });
   const [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState({});
@@ -40,7 +40,7 @@ export default function AvailabilityAlert({ workload, gpu }) {
     track("waitlist_submit", { form: FORM });
     setStatus("sending"); setServerError("");
     try {
-      await api.post("/leads/availability", { ...v, workload, gpu_needed: gpu, ...getAttribution(), consent, website: honeypot.current?.value || "" });
+      await api.post("/leads/availability", { ...v, workload, gpu_needed: gpu, monthly_spend: estimate || "", ...getAttribution(), consent, website: honeypot.current?.value || "" });
       track("form_success", { form: FORM });
       setStatus("done");
     } catch (err) {
@@ -52,9 +52,9 @@ export default function AvailabilityAlert({ workload, gpu }) {
 
   if (status === "done") {
     return (
-      <div className="ec-panel aa aa-done" role="status">
-        <div className="ec-eyebrow">You're on the list</div>
-        <p>Thanks, {v.name.trim().split(" ")[0]}. We'll message you {v.email && v.whatsapp ? "by email and WhatsApp" : v.whatsapp ? "on WhatsApp" : "by email"} when GPUs are available.</p>
+      <div className="aa aa-done" role="status">
+        <div className="ec-eyebrow">You're on the waitlist</div>
+        <p>Thanks, {v.name.trim().split(" ")[0]}. We'll message you {v.email && v.whatsapp ? "by email and WhatsApp" : v.whatsapp ? "on WhatsApp" : "by email"} when GPUs are available for this work.</p>
       </div>
     );
   }
@@ -63,10 +63,10 @@ export default function AvailabilityAlert({ workload, gpu }) {
   const inv = (k) => (errors[k] ? { "aria-invalid": "true", "aria-describedby": `aa-${k}-err` } : {});
 
   return (
-    <form className="ec-panel aa" onSubmit={submit} noValidate aria-labelledby="aa-title">
+    <form className="aa" onSubmit={submit} noValidate aria-labelledby="aa-title">
       <div>
-        <div className="ec-eyebrow" id="aa-title">Get told when GPUs are available</div>
-        <p className="ec-hint aa-lead">Leave your name and an email address or WhatsApp number. We'll only message you about GPU availability for this work.</p>
+        <div className="ec-eyebrow" id="aa-title">Your details</div>
+        <p className="ec-hint aa-lead">GPU renting is opening to waitlist members first. Leave your name and an email address or WhatsApp number: we'll tell you when GPUs are available for this work.</p>
       </div>
       <div className="aa-grid">
         <div className="ec-field"><label htmlFor="aa-name">Name</label><input id="aa-name" autoComplete="name" value={v.name} onChange={set("name")} maxLength={120} {...inv("name")} />{err("name")}</div>
@@ -80,7 +80,7 @@ export default function AvailabilityAlert({ workload, gpu }) {
       </label>
       {err("consent")}
       {status === "error" && <p className="aa-err" role="alert">{serverError}</p>}
-      <button type="submit" className="primary-button ec-cta" disabled={status === "sending"}>{status === "sending" ? "Sending…" : "Notify me"}</button>
+      <button type="submit" className="primary-button ec-cta" disabled={status === "sending"}>{status === "sending" ? "Joining…" : "Join the waitlist"}</button>
     </form>
   );
 }
