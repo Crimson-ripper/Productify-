@@ -37,7 +37,7 @@ function PlayFooter() {
           <Link to="/legal/refunds" data-testid="footer-refunds-link">Refunds</Link>
           <Link to="/legal/cookies" data-testid="footer-cookies-link">Cookies</Link>
           <Link to="/legal/acceptable-use" data-testid="footer-aup-link">Acceptable use</Link>
-          <Link to="/legal/delivery" data-testid="footer-delivery-link">Shipping & delivery</Link>
+          <Link to="/legal/delivery" data-testid="footer-delivery-link">Service delivery</Link>
           <button type="button" className="footer-linkbtn" onClick={cookieSettings}>Cookie settings</button>
         </div>
       </div>
@@ -57,7 +57,8 @@ export default function Footer() {
       <div className="footer-grid">
         <div>
           <Link to="/" className="brand"><span className="brand-mark">P</span><span>productify<span className="brand-dot">.</span></span></Link>
-          <p className="footer-tag">Rent GPU compute, or earn with your hardware. Closed beta — payments are in test mode.</p>
+          <p className="footer-tag">Rent a GPU by the second. Or rent out yours. Closed beta.</p>
+          <p className="footer-tag footer-biz">Productify · Singrauli, Madhya Pradesh, India · we reply within 24 hours</p>
           <a className="footer-mail" href="mailto:support@productifynow.com">support@productifynow.com</a>
         </div>
         <div className="footer-col">
@@ -67,6 +68,8 @@ export default function Footer() {
           <Link to="/pricing">Pricing</Link>
           <Link to="/security">Security</Link>
           <Link to="/faq">FAQ</Link>
+          <Link to="/about">About</Link>
+          <Link to="/status">Status & changelog</Link>
         </div>
         {MARKETPLACE_ENABLED && (
           <div className="footer-col">
@@ -97,7 +100,7 @@ export default function Footer() {
           <Link to="/legal/refunds" data-testid="footer-refunds-link">Refunds</Link>
           <Link to="/legal/cookies" data-testid="footer-cookies-link">Cookies</Link>
           <Link to="/legal/acceptable-use" data-testid="footer-aup-link">Acceptable use</Link>
-          <Link to="/legal/delivery" data-testid="footer-delivery-link">Shipping & delivery</Link>
+          <Link to="/legal/delivery" data-testid="footer-delivery-link">Service delivery</Link>
           <button type="button" className="footer-linkbtn" onClick={cookieSettings}>Cookie settings</button>
         </div>
       </div>

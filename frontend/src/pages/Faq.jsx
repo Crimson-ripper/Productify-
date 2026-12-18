@@ -8,7 +8,7 @@ const GROUPS = [
   ["About Productify", [
     ["What is Productify?", "A marketplace for renting GPU compute. Renters use NVIDIA GPUs by the hour for AI development; providers make their idle GPUs rentable. Productify also has a separate marketplace for digital products."],
     ["Is it live?", "It's in closed beta. Some machines are listed, availability changes as providers go online and offline, and payments are in test mode."],
-    ["Where are the machines?", "Each machine shows its region. [TODO: confirm supported regions]"],
+    ["Where are the machines?", "In providers' homes and offices. Each machine shows its region on its card. Hosts anywhere can apply, and we'll say when a new region opens."],
   ]],
   ["Renting", [
     ["What can I run?", "Python and PyTorch on an NVIDIA GPU. JupyterLab has a waitlist (join it from the Waitlist page) and Blender rendering is a future pilot. Gaming, full remote desktops and Adobe or Autodesk apps aren't supported."],

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ArrowRight, Check, X } from "lucide-react";
 import SEO from "@/components/SEO";
+import QuickFacts from "@/components/QuickFacts";
 import { ctaProps } from "@/lib/analytics";
 import { ROUTES } from "@/lib/routes";
 import RentCostCalculator from "@/components/RentCostCalculator";
@@ -54,9 +55,15 @@ export default function RentCompute() {
         <div className="hero-actions">
           <a href="#lp-calc" className="primary-button" {...ctaProps("rent_hero_waitlist")}
             onClick={(e) => { e.preventDefault(); document.getElementById("lp-calc")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Join renter waitlist <ArrowRight size={17} /></a>
-          <Link to={ROUTES.rentals} className="text-button" {...ctaProps("rent_hero_browse")}>Browse machines <ArrowRight size={15} /></Link>
+          <a href="#lp-calc" className="text-button" {...ctaProps("rent_hero_estimate")} onClick={(e) => { e.preventDefault(); document.getElementById("lp-calc")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Estimate your cost <ArrowRight size={15} /></a>
         </div>
       </section>
+
+      <QuickFacts items={[
+        ["What you get", "An NVIDIA GPU with Python, PyTorch and JupyterLab, opened in your browser."],
+        ["What it costs", "The GPU's hourly price, billed by the second. Nothing once you stop."],
+        ["Where we are", "Closed beta. Join the waitlist; we invite people in small groups."],
+      ]} />
 
       <section className="lp-section">
         <div className="lp-cols">
@@ -109,7 +116,7 @@ export default function RentCompute() {
             <p><b>Hourly price.</b> Each provider sets an hourly price for their machine. It's shown on the machine's page before you start.</p>
             <p><b>Storage.</b> The disk you choose for an instance adds $0.0002 per GB per hour.</p>
             <p><b>Metering.</b> Cost is calculated from the seconds the instance is running, at the hourly rate. It starts when the instance starts and stops when you stop it.</p>
-            <p><b>Bandwidth.</b> [TODO: confirm whether network transfer is included or charged].</p>
+            <p><b>Bandwidth.</b> Included in the hourly price. There is no separate charge for data you download or upload.</p>
             <p className="lp-small">Payments are in test mode during the closed beta. See <Link to={ROUTES.pricing}>Pricing</Link> for details.</p>
           </div>
         </div>

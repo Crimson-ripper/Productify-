@@ -50,10 +50,10 @@ export default function Waitlist() {
         {done ? (
           <div className="lf-done" role="status">
             <h2>What happens next</h2>
-            <p>We read every entry and invite people in batches as providers' machines are approved. Meanwhile you can see which machines are in the beta.</p>
+            <p>We read every entry and invite people in batches as providers' machines are approved. Meanwhile you can see how renting works and what we're building next.</p>
             <div className="hero-actions">
-              <Link to={ROUTES.rentals} className="primary-button" {...ctaProps("waitlist_done_browse")}>Browse machines <ArrowRight size={17} /></Link>
-              <Link to={ROUTES.rentCompute} className="text-button text-button-dark">How renting works <ArrowRight size={15} /></Link>
+              <Link to={ROUTES.rentCompute} className="primary-button" {...ctaProps("waitlist_done_how")}>See how renting works <ArrowRight size={17} /></Link>
+              <Link to="/status" className="text-button text-button-dark">What's live and what's next <ArrowRight size={15} /></Link>
             </div>
           </div>
         ) : (

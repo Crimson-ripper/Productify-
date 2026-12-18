@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const LEGAL = ["/legal/privacy", "/legal/terms", "/legal/refunds", "/legal/cookies", "/legal/acceptable-use", "/legal/delivery", "/legal/contact"];
 const MAIN_ROUTES = [
   "/", "/rent-compute", "/earn-with-hardware", "/waitlist", "/apply",
-  "/pricing", "/security", "/faq", "/rentals", ...LEGAL,
+  "/pricing", "/security", "/faq", "/about", "/status", "/rentals", ...LEGAL,
 ];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

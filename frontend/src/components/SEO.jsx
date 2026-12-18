@@ -1,3 +1,4 @@
+import { THEME_A } from "@/lib/features";
 import { Helmet } from "react-helmet-async";
 import { GZ_NAME, IS_PLAY, SITE_URL } from "@/lib/site";
 
@@ -11,7 +12,7 @@ export default function SEO({
 }) {
   const site = SITE_URL;
   const url = site + path;
-  const img = image || `${site}/og-cover-v2.jpg`;
+  const img = image || `${site}/${THEME_A ? "og-cover-v3.jpg" : "og-cover-v2.jpg"}`;
   return (
     <Helmet>
       <title>{title}</title>

@@ -68,6 +68,8 @@ import OriginalGame from "@/pages/OriginalGame";
 import OriginalsStudio from "@/pages/OriginalsStudio";
 import OriginalsReview from "@/pages/OriginalsReview";
 import NotFound from "@/pages/NotFound";
+import About from "@/pages/About";
+import Status from "@/pages/Status";
 import PrivacyPolicy from "@/pages/policies/PrivacyPolicy";
 import Terms from "@/pages/policies/Terms";
 import Refund from "@/pages/policies/Refund";
@@ -183,6 +185,8 @@ export function AppRouter() {
           <Route path="/pricing" element={<Pricing />} />
           <Route path="/security" element={<Security />} />
           <Route path="/faq" element={<Faq />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/status" element={<Status />} />
           {/* Creator Studio dashboard (2026-12-15): same app frame as the GPU console. */}
           <Route element={<CreatorApp />}>
             <Route path="/creator-studio" element={<CsStudio />} />

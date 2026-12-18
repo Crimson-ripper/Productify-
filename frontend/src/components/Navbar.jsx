@@ -19,6 +19,8 @@ const NAV = IS_PLAY ? [
 ] : [
   { to: "/rent-compute", label: "Rent compute", testid: "nav-rent-compute-link" },
   { to: "/earn-with-hardware", label: "Earn with hardware", testid: "nav-earn-link" },
+  // Redesign A: the two journeys plus how pricing works and the FAQ.
+  ...(THEME_A ? [{ to: "/pricing", label: "Pricing", testid: "nav-pricing-link" }, { to: "/faq", label: "FAQ", testid: "nav-faq-link" }] : []),
 ];
 // On the play site this column links back to Productify. On the main site Gamezone sits in the
 // Services dropdown (2026-12-04) and goes to play.productifynow.com once REACT_APP_PLAY_URL is set.
@@ -113,7 +115,7 @@ export default function Navbar() {
         </nav>
 
         <div className="header-actions nb-actions">
-          {!IS_PLAY && <form className={searchOpen ? "nb-search is-open" : "nb-search"} onSubmit={onSearch} role="search" data-testid="header-search-form">
+          {!IS_PLAY && (MARKETPLACE_ENABLED || !THEME_A) && <form className={searchOpen ? "nb-search is-open" : "nb-search"} onSubmit={onSearch} role="search" data-testid="header-search-form">
             <input
               ref={searchRef}
               value={q}

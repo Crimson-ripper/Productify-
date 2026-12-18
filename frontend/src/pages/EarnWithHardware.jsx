@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import SEO from "@/components/SEO";
+import QuickFacts from "@/components/QuickFacts";
 import { ctaProps } from "@/lib/analytics";
 import { ROUTES } from "@/lib/routes";
 
@@ -53,6 +54,12 @@ export default function EarnWithHardware() {
           <Link to={ROUTES.apply} className="primary-button" {...ctaProps("earn_hero_apply")}>Start hosting <ArrowRight size={17} /></Link>
         </div>
       </section>
+
+      <QuickFacts items={[
+        ["What it does", "Your idle NVIDIA GPU runs renters' AI jobs in a sealed container."],
+        ["Who's in control", "You. Choose when it's available, pause it, or stop everything at once."],
+        ["What you earn", "The hourly price minus a 10% fee, for time it's rented. No guaranteed income."],
+      ]} />
 
       <section className="lp-section" aria-labelledby="lp-elig">
         <div className="lp-cols">

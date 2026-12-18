@@ -53,6 +53,7 @@ export default function HomeA() {
         <div className="ha-hero-text">
           <span className="ha-pill">Rent compute · Earn with hardware</span>
           <h1 id="ha-title">Computing power <em>when you need it.</em></h1>
+          <p className="ha-tagline">Rent a GPU by the second. Or rent out yours.</p>
           <p className="ha-lead">Rent an NVIDIA GPU by the second for your AI work, with PyTorch and JupyterLab ready. Or make the idle GPU in your gaming PC rentable, on your terms.</p>
           <div className="ha-cta">
             <Link to={ROUTES.rentCompute} state={{ scrollTo: "lp-calc" }} className="ha-btn" {...ctaProps("home_hero_waitlist")}>Join the renter waitlist</Link>
@@ -68,6 +69,15 @@ export default function HomeA() {
             ))}
           </ol>
           <figcaption>A real rental from our pilot on 19 October 2026: a renter's code ran on a provider's RTX 4060 laptop.</figcaption>
+        </figure>
+      </section>
+
+      <section className="ha-sec ha-video" aria-labelledby="ha-video">
+        <div className="ha-head"><div className="ha-k">In 30 seconds</div><h2 id="ha-video">How renting a GPU works</h2></div>
+        <figure>
+          <video src="/video/how-renting-works.mp4" poster="/video/how-renting-works.jpg" controls muted playsInline preload="none" width="1280" height="720"
+            aria-describedby="ha-video-cap" />
+          <figcaption id="ha-video-cap">An illustration of the five steps: choose a GPU, start a rental, connect securely, track usage, stop. Prices shown are examples.</figcaption>
         </figure>
       </section>
 

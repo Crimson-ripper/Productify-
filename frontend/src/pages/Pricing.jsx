@@ -64,10 +64,10 @@ export default function Pricing() {
       </section>
 
       <section className="lp-cta">
-        <h2>See current prices</h2>
-        <p>Machines in the closed beta show their hourly price on the rentals page.</p>
+        <h2>Estimate what your work will cost</h2>
+        <p>Pick what you want to run and how often, and see an estimate in seconds.</p>
         <div className="hero-actions">
-          <Link to={ROUTES.rentals} className="primary-button" {...ctaProps("pricing_browse")}>Browse machines <ArrowRight size={17} /></Link>
+          <Link to={ROUTES.rentCompute} state={{ scrollTo: "lp-calc" }} className="primary-button" {...ctaProps("pricing_estimate")}>Open the cost calculator <ArrowRight size={17} /></Link>
           <Link to={ROUTES.waitlist} className="text-button" {...ctaProps("pricing_waitlist")}>Join renter waitlist <ArrowRight size={15} /></Link>
         </div>
       </section>
