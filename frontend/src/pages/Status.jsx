@@ -7,7 +7,7 @@ const STATUS = [
     ["Renter waitlist", "Join from the cost calculator or the waitlist page, by email or WhatsApp."],
     ["Provider applications", "Apply to host; every machine is reviewed before renters see it."],
     ["Productify Node for Windows", "The hosting app: pairing, hardware report, pause, limits and emergency stop."],
-    ["Cost calculator", "Estimate what your work will cost (example prices)."],
+    ["Cost calculator", "Estimate what your work will cost (beta launch prices)."],
     ["Credits", "One credit balance for every Productify service. 1 credit = US$1."],
   ]],
   ["In testing", "test", [

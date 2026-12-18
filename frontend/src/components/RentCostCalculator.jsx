@@ -3,17 +3,17 @@ import { useLocalPrice } from "@/lib/localPrice";
 import AvailabilityAlert from "@/components/AvailabilityAlert";
 import "./RentCostCalculator.css";
 
-// EXAMPLE FIGURES ONLY (CLAUDE.md §3 rule 2). Not live prices.
-// [TODO: replace with the real per-model prices from Admin → GPU prices]
-// p = example hourly price in USD (1 credit = US$1)
+// Launch prices for the closed beta (set 18 Dec 2026, below typical community-cloud rates; may change).
+// Keep in step with Admin → GPU prices.
+// p = hourly price in USD (1 credit = US$1)
 const GPUS = [
-  { n: "RTX 3060", v: 12, p: 0.12 },
-  { n: "RTX 4060 Ti", v: 16, p: 0.16 },
-  { n: "RTX 4070", v: 12, p: 0.18 },
-  { n: "RTX 3090", v: 24, p: 0.25 },
-  { n: "RTX 4080", v: 16, p: 0.3 },
-  { n: "RTX 4090", v: 24, p: 0.45 },
-  { n: "RTX 5090", v: 32, p: 0.7 },
+  { n: "RTX 3060", v: 12, p: 0.10 },
+  { n: "RTX 4060 Ti", v: 16, p: 0.13 },
+  { n: "RTX 4070", v: 12, p: 0.15 },
+  { n: "RTX 3090", v: 24, p: 0.22 },
+  { n: "RTX 4080", v: 16, p: 0.27 },
+  { n: "RTX 4090", v: 24, p: 0.39 },
+  { n: "RTX 5090", v: 32, p: 0.65 },
 ];
 // What people usually run, the VRAM it tends to need, typical hours per run, and the GPUs we suggest
 // (good = best value that fits, fast = quicker / more headroom). Rough guide, not measured.
@@ -102,7 +102,7 @@ export default function RentCostCalculator() {
 
   return (
     <div className="ec" aria-label="GPU cost calculator">
-      <p className="ec-example">Example prices. Real prices per GPU are shown before you start an instance.</p>
+      <p className="ec-example">Beta launch prices, may change. The price is always shown before you start an instance.</p>
       <div className="ec-grid">
         <div className="ec-panel">
           <div className="ec-eyebrow">Your work</div>
@@ -195,7 +195,7 @@ export default function RentCostCalculator() {
           <AvailabilityAlert workload={work === "custom" ? (custom.trim() || "Something else") : w.t} gpu={`${gpu.n} (${gpu.v} GB)`} estimate={`${usd(r.total)} ${label}`} frequency={period === "once" ? "One run" : `${runs} sessions a week, ${hm(hours)} each`} />
         </div>
       </div>
-      <p className="ec-fine">Estimate only, using example prices. You pay by the second for the time your instance runs, at the price shown before you start. Payments are in test mode during the closed beta.</p>
+      <p className="ec-fine">Estimate only, at beta launch prices. You pay by the second for the time your instance runs, at the price shown before you start. Payments are in test mode during the closed beta.</p>
     </div>
   );
 }
