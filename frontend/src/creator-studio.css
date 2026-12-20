@@ -223,3 +223,11 @@
 @media (prefers-reduced-motion:reduce){.lore-node,.lore-track.trace{animation:none}}
 .cs.csx .lore-side h3,.cs.csx .lore-empty h2{color:var(--dk-text)}
 .cs.csx .lore-detail h3 code{background:transparent;padding:0;border:0}
+/* Story hub (/creator-studio/story, 2026-12-20) */
+.story-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-top:20px}
+.story-card{display:flex;flex-direction:column;gap:8px;padding:22px;border-radius:18px;background:var(--dk);color:var(--dk-text);text-decoration:none;border:1px solid var(--dk-line);transition:transform .2s,border-color .2s}
+.story-card:hover{transform:translateY(-2px);border-color:var(--c-lime)}
+.story-card svg{color:var(--c-lime)}.story-card b{font-size:18px}
+.story-card span{font-size:13.5px;line-height:1.5;color:var(--dk-muted)}.story-card small{font-size:12px;color:var(--dk-muted)}
+.story-card em{display:inline-flex;align-items:center;gap:6px;margin-top:auto;font:700 13.5px var(--f-ui);font-style:normal;color:var(--c-lime)}
+.csx .ch-eyebrow a{color:inherit}

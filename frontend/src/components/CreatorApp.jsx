@@ -1,4 +1,4 @@
-import { Wand2, FlaskConical, Images, Wallet, Cpu, Mic, Clapperboard, AtSign, Heart, Network } from "lucide-react";
+import { Wand2, FlaskConical, Images, Wallet, Cpu, Mic, Clapperboard, AtSign, Heart, Network, BookOpen } from "lucide-react";
 import AppFrame, { inPaths } from "@/components/AppFrame";
 import "@/console.css";
 import "@/creator.css";
@@ -9,7 +9,8 @@ const ITEMS = [
   { to: "/creator-studio", label: "Home", icon: Wand2, group: "Studio", exact: true },
   { to: "/creator-studio/generations", label: "My generations", icon: Images, group: "Studio" },
   { to: "/creator-studio/elements", label: "My elements", icon: AtSign, group: "Studio" },
-  { to: "/creator-studio/lore", label: "Lore map", icon: Network, group: "Studio" },
+  { to: "/creator-studio/story", label: "Story", icon: BookOpen, group: "Studio" },
+  { to: "/creator-studio/story/lore", label: "Lore map", icon: Network, group: "Studio", sub: true },
   { to: "/creator-studio/favourites", label: "My favourites", icon: Heart, group: "Studio" },
   { to: "/creator-studio/lab", label: "Lab · GPUs", icon: FlaskConical, group: "Studio" },
   { label: "Video editor", icon: Clapperboard, soon: true, group: "Coming" },

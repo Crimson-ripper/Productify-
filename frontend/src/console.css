@@ -652,3 +652,8 @@ a.gp-play{text-decoration:none}
 .rcs-faq{border-top:1px solid var(--c-line);padding:12px 0}
 .rcs-faq summary{cursor:pointer;font-weight:650;color:var(--c-forest)}
 .rcs-faq p{margin:8px 0 0;color:var(--c-muted);line-height:1.55}
+/* Nested sidebar item (AppFrame `sub`, 2026-12-20) */
+.cx-light .cx-item.cx-sub{margin-left:22px;padding:7px 12px;font-size:13.5px}
+.cx-light .cx-item.cx-sub::after{content:"";position:absolute;left:-11px;top:0;bottom:50%;width:8px;border-left:1.5px solid var(--c-line-2);border-bottom:1.5px solid var(--c-line-2);border-bottom-left-radius:6px}
+.cx-light .cx-item.cx-sub.active::before{left:-36px}
+@media(max-width:900px){.cx-light .cx-item.cx-sub{margin-left:0}.cx-light .cx-item.cx-sub::after{display:none}}

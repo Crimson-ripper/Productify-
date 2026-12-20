@@ -6,7 +6,7 @@ import SEO from "@/components/SEO";
 import { load, update, uid, blankLore } from "@/lib/creator";
 import { SAMPLE } from "@/lib/loreSample";
 
-// Lore map (/creator-studio/lore, 2026-12-20): see what connects to what. Graph of "My elements" with typed
+// Lore map (/creator-studio/story/lore, under Story since 2026-12-20): see what connects to what. Graph of "My elements" with typed
 // links on top, plot threads across chapters underneath, and a loose-threads panel (open threads + checks).
 // Concept and prototype: .work/lore-map/. Reading the story text to suggest elements and links is a later step.
 const KIND_COLOR = { character: "#c8f04c", location: "#ffb86b", prop: "#e6a3ff", faction: "#7fd4ff" };
@@ -107,7 +107,7 @@ export default function CsLore() {
 
   if (!els.length) return (
     <div className="cs csx">
-      <SEO title="Lore map · Creator Studio · Productify" path="/creator-studio/lore" description="See which characters, places and plot threads in your story connect to what." />
+      <SEO title="Lore map · Creator Studio · Productify" path="/creator-studio/story/lore" description="See which characters, places and plot threads in your story connect to what." />
       <Pagebar />
       <div className="lore-empty">
         <Network size={40} aria-hidden="true" />
@@ -122,7 +122,7 @@ export default function CsLore() {
 
   return (
     <div className="cs csx lore">
-      <SEO title="Lore map · Creator Studio · Productify" path="/creator-studio/lore" description="See which characters, places and plot threads in your story connect to what." />
+      <SEO title="Lore map · Creator Studio · Productify" path="/creator-studio/story/lore" description="See which characters, places and plot threads in your story connect to what." />
       <Pagebar>
         <div className="lore-tools">
           <button type="button" className={linking ? "cs-chip on" : "cs-chip"} aria-pressed={!!linking} onClick={() => setLinking(linking ? null : { label: "" })} data-testid="lore-link"><Link2 size={15} /> {linking ? "Cancel link" : "Link two elements"}</button>
@@ -218,7 +218,7 @@ export default function CsLore() {
 function Pagebar({ children }) {
   return (
     <header className="csx-pagebar">
-      <div><span className="ch-eyebrow"><i aria-hidden="true" /> Lore map</span>
+      <div><span className="ch-eyebrow"><i aria-hidden="true" /> <Link to="/creator-studio/story">Story</Link> · Lore map</span>
         <h1><Network size={26} aria-hidden="true" /> What connects to what</h1></div>
       {children}
     </header>);
