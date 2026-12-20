@@ -9,7 +9,7 @@ export default function Contact() {
     >
       <p>Productify is in closed beta. Questions about renting go to support, and questions about providing a machine go to hosts; many are answered in the <a href="/faq">FAQ</a>. Support hours: Monday to Friday, 8:00 AM to 8:00 PM IST. We reply within 24 hours.</p>
       <h2>Business details</h2>
-      <p>Productify is run by <b>Aryansh Kulshreshtha</b> (individual, sole owner).<br/>Address: NMQ-289, Amlohri Project, District Singrauli, Madhya Pradesh 486887, India<br/>Phone and WhatsApp: <a href="tel:+917805877861">+91 78058 77861</a> (Monday to Friday, 10:00–18:00 IST)<br/>Email: <a href="mailto:support@productifynow.com">support@productifynow.com</a></p>
+      <p>Productify is run by <b>Aryansh Kulshreshtha</b> (individual, sole owner).<br/>Address: 510, 5th Floor, Merlin, Sector 13, Vasundhara, Ghaziabad, Uttar Pradesh 201012, India<br/>Phone and WhatsApp: <a href="tel:+917805877861">+91 78058 77861</a> (Monday to Friday, 10:00–18:00 IST)<br/>Email: <a href="mailto:support@productifynow.com">support@productifynow.com</a></p>
 
       <h2>General contacts</h2>
       <div className="contact-grid">
@@ -63,7 +63,7 @@ export default function Contact() {
       <p>Valid legal process (subpoenas, court orders, MLAT requests) should be sent to <a href="mailto:legal@productifynow.com">legal@productifynow.com</a>. Emergency requests: mark the subject line "EMERGENCY DISCLOSURE REQUEST" and expect a response within 12 hours.</p>
 
       <h2>Registered address</h2>
-      <p>NMQ-289, Amlohri Project, District Singrauli, Madhya Pradesh 486887, India</p>
+      <p>510, 5th Floor, Merlin, Sector 13, Vasundhara, Ghaziabad, Uttar Pradesh 201012, India</p>
     </PolicyLayout>
   );
 }
