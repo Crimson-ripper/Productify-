@@ -43,7 +43,7 @@ export const POSTERS = [
 export const CAMERAS = [["auto", "Auto", ""], ["close", "Close-up", "close-up shot"], ["medium", "Medium shot", "medium shot"], ["wide", "Wide shot", "wide establishing shot"], ["low", "Low angle", "low angle shot"], ["over", "Over the shoulder", "over-the-shoulder shot"], ["top", "Top down", "top-down view"]];
 export const PALETTES = [["auto", "Auto", ""], ["noir", "Ink noir", "black and white with deep shadows"], ["warm", "Warm gold", "warm golden palette"], ["cold", "Cold blue", "cold blue night palette"], ["blood", "Crimson", "crimson and black palette"], ["pastel", "Pastel", "soft pastel palette"]];
 export const LIGHTS = [["auto", "Auto", ""], ["rim", "Rim light", "strong rim light"], ["moon", "Moonlight", "moonlight"], ["neon", "Neon", "neon lighting"], ["candle", "Candle", "candlelight"], ["golden", "Golden hour", "golden hour sunlight"]];
-export const ELEMENT_KINDS = [["character", "Characters"], ["location", "Locations"], ["prop", "Props"]];
+export const ELEMENT_KINDS = [["character", "Characters"], ["location", "Locations"], ["prop", "Props"], ["faction", "Factions"]];
 const pick = (list, id) => list.find((x) => x[0] === id)?.[2] || "";
 // @name in the prompt is replaced with that element's description, so faces and places stay the same.
 export function composePrompt({ text, style, camera, palette, light }, elements = []) {
@@ -55,7 +55,9 @@ export const tagOf = (name) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, 
 
 // ---- per-browser store (localStorage; every access guarded) ----
 const KEY = "pfy_cs_v1";
-const blank = { templates: [], ideas: [], images: [], machines: [], elements: [], favs: [] };
+// lore (Lore map, 2026-12-20): links between elements, plot threads across chapters, and node positions.
+export const blankLore = () => ({ chapters: 8, links: [], threads: [], pos: {} });
+const blank = { templates: [], ideas: [], images: [], machines: [], elements: [], favs: [], lore: blankLore() };
 export function load() {
   try { return { ...blank, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch { return { ...blank }; }
 }

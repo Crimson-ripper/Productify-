@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AtSign, Plus, Users, MapPin, Box, Trash2, X, ImagePlus, Repeat } from "lucide-react";
+import { AtSign, Plus, Users, MapPin, Box, Trash2, X, ImagePlus, Repeat, Flag } from "lucide-react";
 import { toast } from "sonner";
 import SEO from "@/components/SEO";
 import { ELEMENT_KINDS, load, update, uid, tagOf } from "@/lib/creator";
 
 // Elements (/creator-studio/elements), Higgsfield "My elements" pattern: characters, locations and props
 // you describe once and reuse with @name, so the same face or place comes back in every prompt.
-const KIND_ICON = { character: Users, location: MapPin, prop: Box };
+const KIND_ICON = { character: Users, location: MapPin, prop: Box, faction: Flag };
 
 function shrink(file) {
   return new Promise((res, rej) => {

@@ -36,6 +36,7 @@ import CsStudio from "@/pages/creator/CsStudio";
 import CsLab from "@/pages/creator/CsLab";
 import CsOutputs from "@/pages/creator/CsOutputs";
 import CsElements from "@/pages/creator/CsElements";
+import CsLore from "@/pages/creator/CsLore";
 import Shop from "@/pages/Shop";
 import Rentals from "@/pages/Rentals";
 import ProductDetail from "@/pages/ProductDetail";
@@ -194,6 +195,7 @@ export function AppRouter() {
             <Route path="/creator-studio/generations" element={<CsOutputs key="all" />} />
             <Route path="/creator-studio/favourites" element={<CsOutputs initial="fav" key="fav" />} />
             <Route path="/creator-studio/elements" element={<CsElements />} />
+            <Route path="/creator-studio/lore" element={<CsLore />} />
             <Route path="/creator-studio/outputs" element={<Navigate to="/creator-studio/generations" replace />} />
           </Route>
           <Route path="/shop" element={market(<Shop />)} />

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Sparkles, FlaskConical, Image as ImageIcon, Film, AtSign, Plus, Minus, Camera, Palette, Sun, Brush, Users, BookmarkPlus, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import SEO from "@/components/SEO";
@@ -13,8 +13,9 @@ const CHIPS = [["style", "Style", Brush, STYLES.map((s) => [s.id, s.name])], ["c
 
 export default function CsStudio() {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const [store, setStore] = useState(load);
-  const [c, setC] = useState({ text: "", style: "manhwa", camera: "auto", palette: "auto", light: "auto", kind: "Image", model: "flux-schnell", ratio: "4:5", count: 4 });
+  const [c, setC] = useState({ text: state?.text || "", style: "manhwa", camera: "auto", palette: "auto", light: "auto", kind: "Image", model: "flux-schnell", ratio: "4:5", count: 4 });
   const [open, setOpen] = useState(null);
   const [at, setAt] = useState(null);
   const [poster, setPoster] = useState(1);
