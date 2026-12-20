@@ -58,7 +58,7 @@ export default function Footer() {
         <div>
           <Link to="/" className="brand"><span className="brand-mark">P</span><span>productify<span className="brand-dot">.</span></span></Link>
           <p className="footer-tag">Rent a GPU by the second. Or rent out yours. Closed beta.</p>
-          <p className="footer-tag footer-biz">Productify · Singrauli, Madhya Pradesh, India · we reply within 24 hours</p>
+          <p className="footer-tag footer-biz">Productify · Ghaziabad, Uttar Pradesh, India · we reply within 24 hours</p>
           <a className="footer-mail" href="mailto:support@productifynow.com">support@productifynow.com</a>
         </div>
         <div className="footer-col">

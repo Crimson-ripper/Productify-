@@ -57,7 +57,7 @@ export default function About() {
         <div className="lp-cols">
           <div><div className="eyebrow">Who we are</div><h2 id="ab-who">The company</h2></div>
           <div className="lp-prose">
-            <p>Productify is run by <b>Aryansh Kulshreshtha</b> from Singrauli, Madhya Pradesh, India, and serves renters and providers worldwide.</p>
+            <p>Productify is run by <b>Aryansh Kulshreshtha</b> from Ghaziabad, Uttar Pradesh, India, and serves renters and providers worldwide.</p>
             <p>Questions, ideas or a partnership? Email <a href="mailto:support@productifynow.com">support@productifynow.com</a>. Business and legal details are on the <Link to="/legal/contact">contact page</Link>.</p>
           </div>
         </div>
