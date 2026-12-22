@@ -96,6 +96,8 @@ html.theme-a .footer-mark{display:none}
 /* ---------- Cookie banner ---------- */
 html.theme-a .cookie-banner{background:#fff!important;color:var(--a-ink)!important;border:1px solid var(--a-line)!important;border-radius:var(--a-rl)!important;box-shadow:0 20px 50px -20px rgba(20,33,14,.35)!important}
 html.theme-a .cookie-banner p,html.theme-a .cookie-banner span{color:var(--a-mut)!important}
+html.theme-a .cookie-banner .cookie-reject{background:#fff!important;color:var(--a-ink)!important;border:1px solid var(--a-ink)!important}
+html.theme-a .cookie-banner .cookie-reject:hover{background:var(--a-soft)!important}
 
 /* ==========================================================================
    Homepage (pages/HomeA.jsx)

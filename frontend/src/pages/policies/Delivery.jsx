@@ -3,7 +3,7 @@ import PolicyLayout from "./PolicyLayout";
 export default function Delivery() {
   return (
     <PolicyLayout
-      title="Shipping & Delivery Policy"
+      title="Service Delivery & Shipping Policy"
       description="Productify sells online services only. How and when credits, GPU rentals and Gamezone sessions are delivered."
       path="/legal/delivery"
     >
