@@ -51,7 +51,7 @@ class ArcadiaTests(unittest.TestCase):
         self.assertNotIn(r["code"], str(self.db.app_signin_codes.rows))  # only the hash is stored
         t = self.c.post("/api/auth/app-token", json={"code": r["code"], "state": STATE})
         self.assertEqual(t.status_code, 200)
-        self.assertEqual(jwt.decode(t.json()["token"], "test-secret", algorithms=["HS256"])["sub"], "u1")
+        self.assertEqual(jwt.decode(t.json()["token"], server.JWT_SECRET, algorithms=["HS256"])["sub"], "u1")
         again = self.c.post("/api/auth/app-token", json={"code": r["code"], "state": STATE})
         self.assertEqual(again.status_code, 400)
 
