@@ -161,8 +161,7 @@
 .lore-tools{display:flex;flex-wrap:wrap;gap:8px}.lore-tools .cs-chip{text-decoration:none}
 .lore-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-template-areas:"graph side" "tl side";gap:14px;margin-top:18px}
 .lore-graph,.lore-timeline,.lore-side{background:var(--dk);color:var(--dk-text);border-radius:18px;border:1px solid var(--dk-line)}
-.lore-graph{grid-area:graph;position:relative;min-height:420px;overflow:hidden;touch-action:none}
-.lore-graph svg{display:block;width:100%;height:100%;min-height:420px;user-select:none}
+.lore-graph{grid-area:graph;position:relative}
 .lore-legend{position:absolute;left:16px;top:12px;display:flex;flex-wrap:wrap;gap:12px;font:500 11.5px var(--f-ui);color:var(--dk-muted)}
 .lore-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
 .lore-hint{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:var(--c-lime);color:#0c110a;font:700 13px var(--f-ui);padding:6px 14px;border-radius:999px;white-space:nowrap}
@@ -231,3 +230,71 @@
 .story-card span{font-size:13.5px;line-height:1.5;color:var(--dk-muted)}.story-card small{font-size:12px;color:var(--dk-muted)}
 .story-card em{display:inline-flex;align-items:center;gap:6px;margin-top:auto;font:700 13.5px var(--f-ui);font-style:normal;color:var(--c-lime)}
 .csx .ch-eyebrow a{color:inherit}
+
+/* ---- Lore canvas: node editor (components/creator/LoreCanvas.jsx, 2026-12-20) ----
+   Its own look on purpose: deep blue-black space, two parallax dot grids, lifted cards, glowing wires. */
+.lore-graph{min-height:0;padding:0;border:0;background:none}
+.lc{position:relative;height:clamp(460px,64vh,720px);border-radius:18px;overflow:hidden;cursor:grab;touch-action:none;user-select:none;
+  background:radial-gradient(120% 90% at 30% 10%,#1a2433 0%,#0d131c 45%,#06080c 100%);box-shadow:inset 0 0 0 1px #1f2a38,inset 0 40px 80px -40px rgba(120,160,255,.12),0 24px 50px -30px rgba(0,0,0,.7)}
+.lc.panning{cursor:grabbing}
+.lc-grid{position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle,rgba(160,190,230,.18) 1px,transparent 1.3px)}
+.lc-grid.far{background-image:radial-gradient(circle,rgba(200,240,76,.10) 1.6px,transparent 2px);filter:blur(.4px)}
+.lc::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(90% 80% at 50% 50%,transparent 55%,rgba(0,0,0,.55))}
+.lc-world{position:absolute;left:0;top:0;transform-origin:0 0}
+.lc-wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.lc-wire{fill:none;stroke:color-mix(in srgb,var(--c,#9fb3c8) 55%,#4a5a6e);stroke-width:2;opacity:.75;transition:opacity .3s,stroke-width .3s}
+.lc-wire.auto{stroke-dasharray:6 6}
+.lc-wire.on{stroke:var(--c,#c8f04c);stroke-width:3;opacity:1;filter:drop-shadow(0 0 6px var(--c,#c8f04c));stroke-dasharray:10 8;animation:lc-flow 1s linear infinite}
+.lc-wire.temp{stroke:#c8f04c;stroke-dasharray:6 6}
+.lc-wire.dim{opacity:.08}
+@keyframes lc-flow{to{stroke-dashoffset:-18}}
+.lc-link{position:absolute;transform:translate(-50%,-50%);display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;border:1px solid #2c3a4d;
+  background:#101823;color:#b9c7d8;font:600 11px var(--f-ui);white-space:nowrap;cursor:pointer;box-shadow:0 6px 14px -6px rgba(0,0,0,.8);transition:opacity .3s,transform .2s,border-color .2s}
+.lc-link i{width:6px;height:6px;border-radius:50%;background:#7fd4ff;box-shadow:0 0 6px #7fd4ff}
+.lc-link.auto{font-style:italic;color:#93a4b8}
+.lc-link:hover{transform:translate(-50%,-50%) scale(1.08);border-color:#c8f04c}
+.lc-link.on{background:#c8f04c;color:#0c110a;border-color:#c8f04c;font-style:normal;box-shadow:0 0 18px -2px rgba(200,240,76,.6)}
+.lc-link.on i{background:#0c110a;box-shadow:none}
+.lc-link.dim{opacity:.12}
+.lc-node{position:absolute;width:236px;border-radius:14px;background:linear-gradient(180deg,#18212d,#111821);border:1px solid #263345;color:#e7eef7;cursor:grab;
+  box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 18px 30px -18px rgba(0,0,0,.9),0 2px 6px rgba(0,0,0,.4);transition:opacity .35s,filter .35s,transform .2s,box-shadow .2s,border-color .2s;animation:lc-in .5s cubic-bezier(.3,1.4,.5,1) both}
+@keyframes lc-in{from{opacity:0;transform:translateY(10px) scale(.94)}}
+.lc-node::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;border-radius:14px 14px 0 0;background:var(--c)}
+.lc-node:hover{border-color:color-mix(in srgb,var(--c) 60%,#263345);transform:translateY(-2px)}
+.lc-node.sel{border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 0 32px -6px var(--c),0 26px 40px -20px rgba(0,0,0,.9);transform:translateY(-3px) scale(1.02);z-index:2}
+.lc-node.lift{transform:translateY(-6px) scale(1.04) rotate(-.6deg);box-shadow:0 34px 50px -20px rgba(0,0,0,.95);z-index:3;cursor:grabbing;transition:none}
+.lc-node.dim{opacity:.28;filter:blur(1.2px) saturate(.4)}
+.lc-node header{display:flex;align-items:center;gap:8px;padding:10px 12px 6px}
+.lc-node header img,.lc-ico{width:26px;height:26px;border-radius:8px;flex:none;object-fit:cover}
+.lc-ico{display:grid;place-items:center;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c)}
+.lc-node header b{font:700 13.5px var(--f-ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.lc-node header small{font:700 9.5px var(--f-ui);letter-spacing:.08em;text-transform:uppercase;color:var(--c)}
+.lc-node p{margin:0;padding:0 12px 8px;font:12px/1.45 var(--f-ui);color:#9fb0c3;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.lc-node p em{color:#6d7d90}
+.lc-node mark,.lore-preview mark{background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c);border-radius:4px;padding:0 3px;font-weight:600}
+.lc-node footer{padding:6px 12px 9px;border-top:1px solid #1e2836;font:500 11px var(--f-mono,monospace);color:#6d7d90}
+.lc-port{position:absolute;top:15px;width:14px;height:14px;border-radius:50%;background:#0d131c;border:2px solid var(--c);cursor:crosshair;transition:transform .15s,box-shadow .15s;z-index:1}
+.lc-port.l{left:-8px}.lc-port.r{right:-8px}
+.lc-port:hover{transform:scale(1.35);box-shadow:0 0 10px var(--c)}
+.lc-bar{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:6px;z-index:5}
+.lc-bar button,.lc-zoom button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;border-radius:999px;border:1px solid #2a384b;background:rgba(14,20,29,.85);backdrop-filter:blur(8px);color:#dfe8f2;font:600 12.5px var(--f-ui);cursor:pointer;transition:border-color .2s,transform .15s}
+.lc-bar button i{width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}
+.lc-bar button:hover,.lc-zoom button:hover{border-color:var(--c,#c8f04c);transform:translateY(-1px)}
+.lc-zoom{position:absolute;right:12px;top:12px;display:flex;gap:4px;z-index:5}
+.lc-zoom button{width:32px;padding:0;justify-content:center}
+.lc-help{position:absolute;left:0;right:0;bottom:10px;margin:0;text-align:center;font:500 11.5px var(--f-ui);color:#6d7d90;pointer-events:none;z-index:5}
+/* side panel additions */
+.lore-kinds{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.lore-kinds button{border:1px solid var(--dk-line);background:transparent;color:var(--dk-muted);border-radius:999px;padding:2px 9px;font:600 11px var(--f-ui);cursor:pointer}
+.lore-kinds button.on{background:var(--c);border-color:var(--c);color:#0c110a}
+.lore-about{margin-top:10px!important}.lore-about textarea{margin-top:6px}
+.lore-preview{background:var(--dk-2);border-radius:10px;padding:8px 10px;color:var(--dk-text)!important}
+.lore-auto{margin-left:auto;font-size:10.5px;color:var(--dk-muted);font-style:italic}
+.lore-row .cs-ghost{height:36px;font-size:12.5px;text-decoration:none}
+@media (max-width:640px){.lc{height:460px}.lc-help{display:none}}
+@media (prefers-reduced-motion:reduce){.lc-node{animation:none}.lc-wire.on{animation:none}}
+.lore-name{display:flex;align-items:center;gap:6px;margin-top:4px}
+.cs.csx .lore-name .cs-input{margin:0;flex:1;min-width:0;background:transparent;border-color:transparent;font:700 16px var(--f-ui);padding:4px 6px}
+.cs.csx .lore-name .cs-input:hover,.cs.csx .lore-name .cs-input:focus{border-color:var(--dk-line);background:var(--dk-2)}
+.lore-name code{font-size:12px;color:var(--c-lime);background:transparent}
+.lore-name .cs-icon{color:var(--dk-muted)}
