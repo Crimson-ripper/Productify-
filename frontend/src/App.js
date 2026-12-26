@@ -51,7 +51,8 @@ import PaymentCancel from "@/pages/PaymentCancel";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
 import Profile from "@/pages/Profile";
-import Credits from "@/pages/Credits";
+import Usage from "@/pages/Usage";
+import CreditStore from "@/pages/CreditStore";
 import ArcadiaSignIn from "@/pages/ArcadiaSignIn";
 import Orders from "@/pages/Orders";
 import DashboardHome from "@/pages/DashboardHome";
@@ -131,7 +132,8 @@ const playRoutes = (
       <Route path="/games/:slug" element={<GameGuide />} />
       <Route path="/originals" element={<Originals />} />
       <Route path="/originals/:slug" element={<OriginalGame />} />
-      <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
+      <Route path="/credits" element={<ProtectedRoute><CreditStore /></ProtectedRoute>} />
+      <Route path="/usage" element={<ProtectedRoute><Usage /></ProtectedRoute>} />
       <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
     </Route>
           <Route path="/arcadia-signin" element={<ProtectedRoute><ArcadiaSignIn /></ProtectedRoute>} />
@@ -226,7 +228,8 @@ export function AppRouter() {
             <Route path="/rentals" element={<Rentals />} />
             <Route path="/instances" element={<ProtectedRoute><MyInstances /></ProtectedRoute>} />
             <Route path="/instances/:id" element={<ProtectedRoute><InstanceDetail /></ProtectedRoute>} />
-            <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
+            <Route path="/credits" element={<ProtectedRoute><CreditStore /></ProtectedRoute>} />
+            <Route path="/usage" element={<ProtectedRoute><Usage /></ProtectedRoute>} />
             <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
           </Route>
           <Route path="/dashboard" element={<ProtectedRoute><DashboardHome /></ProtectedRoute>} />

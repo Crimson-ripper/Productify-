@@ -1,4 +1,4 @@
-import { Home, Play, Download, History, Gamepad2, Sparkles, Wallet, Settings, LifeBuoy } from "lucide-react";
+import { Home, Play, Download, History, Gamepad2, Sparkles, Wallet, ReceiptText, Settings, LifeBuoy } from "lucide-react";
 import AppFrame, { inPaths } from "@/components/AppFrame";
 import "@/console.css";
 import { APP_NAME } from "@/lib/site";
@@ -11,12 +11,13 @@ const ITEMS = [
   { to: "/sessions", label: "My sessions", icon: History, auth: true, group: "Play" },
   { to: "/games", label: "Games", icon: Gamepad2, group: "Library" },
   { to: "/originals", label: "Originals", icon: Sparkles, group: "Library" },
-  { to: "/credits", label: "Credits & usage", icon: Wallet, auth: true, group: "Account" },
+  { to: "/credits", label: "Credit store", icon: Wallet, auth: true, group: "Account" },
+  { to: "/usage", label: "Usage", icon: ReceiptText, auth: true, group: "Account" },
   { to: "/profile", label: "Settings", icon: Settings, auth: true, group: "Account" },
   { to: "/help", label: "Help", icon: LifeBuoy, group: "Account" },
 ];
 // Paths inside the frame (App.js hides the footer on these). Originals' studio/review pages stay outside.
-export const GZ_APP_PATHS = ["/app", "/play", "/arcadia", "/sessions", "/games", "/originals", "/credits", "/profile", "/help"];
+export const GZ_APP_PATHS = ["/app", "/play", "/arcadia", "/sessions", "/games", "/originals", "/credits", "/usage", "/profile", "/help"];
 const OUTSIDE = ["/originals/studio", "/originals/review"];
 export const isGamezoneAppPath = (p) => inPaths(GZ_APP_PATHS, p) && !inPaths(OUTSIDE, p);
 

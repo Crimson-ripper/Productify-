@@ -7,6 +7,61 @@ import { toast } from "sonner";
 const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : "—");
 
+// Codes for the credit store's "Redeem a code" (2026-12-26). Full admins only; a stopped code can't be restarted.
+function CreditCodes() {
+  const empty = { code: "", credits: "3", uses: "50", days: "30", note: "" };
+  const [rows, setRows] = useState(null);
+  const [f, setF] = useState(empty);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api.get("/admin/credit-codes").then((r) => setRows(r.data)).catch(() => setRows([])), []);
+  useEffect(() => { load(); }, [load]);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const most = Number(f.credits || 0) * Number(f.uses || 0);
+  const create = async (e) => {
+    e.preventDefault();
+    if (!window.confirm(`Create ${f.code.toUpperCase()}? It can give away up to ${money(most)} of credit.`)) return;
+    setBusy(true);
+    try {
+      const r = await api.post("/admin/credit-codes", { ...f, credits: Number(f.credits), uses: Number(f.uses), days: Number(f.days) });
+      toast.success(`${r.data.code} is ready.`);
+      setF(empty);
+      load();
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Couldn't create the code"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stop = async (code) => {
+    if (!window.confirm(`Stop ${code}? This can't be undone.`)) return;
+    try { await api.post(`/admin/credit-codes/${code}/stop`); toast.success(`${code} stopped.`); } catch (err) { toast.error(getErrorMessage(err, "Couldn't stop the code")); }
+    load();
+  };
+  return (
+    <Panel title="Credit codes">
+      <p className="dash-note">Free credit people redeem in the credit store, once per account. It can't be gifted on.</p>
+      <form className="dash-form" onSubmit={create}>
+        <div className="three-col">
+          <label>Code<input required minLength={4} maxLength={30} pattern="[A-Za-z0-9\-]+" value={f.code} onChange={set("code")} placeholder="WELCOME3" /></label>
+          <label>Credits each<input required type="number" min="0.5" max="100" step="0.5" value={f.credits} onChange={set("credits")} /></label>
+          <label>How many people<input required type="number" min="1" max="1000" value={f.uses} onChange={set("uses")} /></label>
+          <label>Works for (days)<input required type="number" min="1" max="365" value={f.days} onChange={set("days")} /></label>
+          <label>Note for us<input maxLength={120} value={f.note} onChange={set("note")} placeholder="Instagram giveaway" /></label>
+        </div>
+        <div className="dash-form-actions"><button className="primary-button" disabled={busy}>{busy ? "Creating…" : `Create (up to ${money(most)})`}</button></div>
+      </form>
+      {rows?.length > 0 && (
+        <div className="dash-table-wrap"><table className="dash-table">
+          <thead><tr><th>Code</th><th>Credits</th><th>Used</th><th>Ends</th><th>Note</th><th /></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.code}><td><b>{r.code}</b></td><td>{money(r.credits)}</td><td>{r.uses - r.uses_left} of {r.uses}</td><td>{when(r.expires_at)}</td><td>{r.note}</td>
+              <td>{r.active ? <button className="link-button" onClick={() => stop(r.code)}>Stop</button> : "Stopped"}</td></tr>))}</tbody>
+        </table></div>
+      )}
+    </Panel>
+  );
+}
+
 // Credit-pack payments through Razorpay, totals, one user's credit history and manual adjustments (2026-12-07).
 export default function AdminPayments() {
   const { user } = useAuth();
@@ -115,6 +170,8 @@ export default function AdminPayments() {
           )}
         </Panel>
       )}
+
+      {user?.role === "admin" && <CreditCodes />}
 
       {user?.role === "admin" && (
         <Panel title="Adjust a balance">

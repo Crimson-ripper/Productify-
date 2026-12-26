@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { storeLink } from "@/lib/creditStore";
 import { Link } from "react-router-dom";
 import { MapPin, Play, Square, Copy, AlertTriangle, RefreshCw, Gift, X, Gamepad2, Zap, Clock, Cpu, MemoryStick, ShieldCheck, ChevronDown, Download } from "lucide-react";
 import SEO from "@/components/SEO";
@@ -192,7 +193,7 @@ export default function GzPlay() {
               <button className="gp-play" onClick={start} disabled={busy || !offerId}>
                 <Play size={18} /> {user ? `Press Play${picked ? ` · ${price(picked.price)}/h` : ""}` : "Sign in to play"}
               </button>
-              {user && credits != null && credits < 0.5 && <Link className="gp-topup" to="/credits#credit-packs">Add credits first</Link>}
+              {user && credits != null && credits < 0.5 && <Link className="gp-topup" to={storeLink({ need: Math.max(0.5, picked?.price || 0) - credits, back: "/play", what: "an hour of play" })}>Add credits first</Link>}
             </div>
 
             <div className="ch-card gp-next">

@@ -11,11 +11,12 @@ import { runtime } from "@/lib/compute";
 const when = (iso) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // One credit balance for every Productify service (GPU rentals, Gamezone, Originals): buy, see, track (2026-12-07).
-export default function Credits() {
+// The credit store took over /credits on 2026-12-26; this page kept everything else and is now Usage.
+export default function Usage() {
   const { live: balance, running, refreshCredits } = useCredits();
   const [freeClaimed, setFreeClaimed] = useState(false);
   const [hist, setHist] = useState(null);
-  const [sessions, setSessions] = useState(null);   // GPU instances, newest first (main site: Credits & usage)
+  const [sessions, setSessions] = useState(null);   // GPU instances, newest first (main site)
 
   const load = useCallback(() => {
     refreshCredits();
@@ -28,8 +29,9 @@ export default function Credits() {
   const unpaid = (hist?.payments || []).filter((p) => p.payment_status !== "paid").slice(0, 3);
   return (
     <main className="credits-page">
-      <SEO title={IS_PLAY ? "Credits · Gamezone" : "Credits · Productify"} path="/credits"
-           description="Your Productify credit balance, credit packs and history. One balance for GPU rentals, Gamezone and Originals." />
+      <SEO title={IS_PLAY ? "Usage · Gamezone" : "Usage · Productify"} path="/usage"
+           description="Your Productify credit balance, what you've used and your credit history. One balance for GPU rentals, Gamezone and Originals." />
+      <h1 className="usage-title">Usage</h1>
       <section className="credits-hero">
         <div className="credits-balance" data-testid="credits-balance">
           <span className="credits-label"><Wallet size={16} aria-hidden="true" /> Your credit balance</span>
@@ -43,7 +45,7 @@ export default function Credits() {
       </section>
 
       <section id="credit-packs" className="credits-section">
-        <h2>Add credits</h2>
+        <div className="usage-head"><h2>Add credits</h2><Link to="/credits">Open the credit store</Link></div>
         <CreditPlans claimed={freeClaimed} onBalance={() => load()} />
       </section>
 
@@ -76,7 +78,7 @@ export default function Credits() {
       <section className="credits-section">
         <h2>History</h2>
         {unpaid.length > 0 && (
-          <p className="credits-note">Payment started but not finished: {unpaid.map((p) => `${p.plan_id} (${when(p.created_at)})`).join(", ")}. If money left your account, it is refunded automatically by Razorpay, or email <a href="mailto:billing@productifynow.com">billing@productifynow.com</a>.</p>
+          <p className="credits-note">Payment started but not finished: {unpaid.map((p) => `${p.plan_id} (${when(p.created_at)})`).join(", ")}. If you paid, your credits arrive within about 15 minutes. If they don't, email <a href="mailto:billing@productifynow.com">billing@productifynow.com</a>.</p>
         )}
         {!hist ? <p className="credits-note">Loading…</p> : hist.entries.length === 0 ? (
           <p className="credits-note">No credit changes yet. Purchases, free credit and usage will appear here.</p>

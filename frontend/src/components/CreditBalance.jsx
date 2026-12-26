@@ -16,7 +16,7 @@ export default function CreditBalance() {
       <span>Credit balance</span>
       <b>{money(credits)}</b>
       <small>{running ? "Updates live while your machine runs." : "Running machines are charged by the second."}</small>
-      <Link to="/credits">Add credits · history</Link>
+      <Link to="/credits">Add credits</Link> <Link to="/usage">Usage</Link>
     </div>
   );
 }

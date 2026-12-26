@@ -6,6 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { track } from "@/lib/analytics";
 import { toast } from "sonner";
 import { creditsChanged } from "@/contexts/CreditsContext";
+import { buyCredits } from "@/lib/creditStore";
 
 // Fallback copy of the backend's CREDIT_PLANS (GET /credits/plans). 1 credit = US$1.
 const DEFAULT_PLANS = [
@@ -14,14 +15,8 @@ const DEFAULT_PLANS = [
   { id: "builder", name: "Builder", price_usd: 50, credits: 53, available: false, points: ["$53 of credit for $50", "Credits don't expire", "Priority email support"] },
 ];
 
-const loadRazorpay = () => new Promise((resolve, reject) => {
-  if (window.Razorpay) return resolve();
-  const s = document.createElement("script");
-  s.src = "https://checkout.razorpay.com/v1/checkout.js";
-  s.onload = () => resolve();
-  s.onerror = () => reject(new Error("Couldn't load the payment window. Check your connection and try again."));
-  document.body.appendChild(s);
-});
+// The full range is in the credit store (/credits); these cards stay as they were.
+const SHOWN = ["free", "starter", "builder"];
 
 /** Credit tiers. onBalance(newBalance) is called after a successful free claim. */
 export default function CreditPlans({ claimed, onBalance }) {
@@ -31,7 +26,7 @@ export default function CreditPlans({ claimed, onBalance }) {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    api.get("/credits/plans").then((r) => Array.isArray(r.data) && r.data.length && setPlans(r.data)).catch(() => {});
+    api.get("/credits/plans").then((r) => Array.isArray(r.data) && r.data.length && setPlans(r.data.filter((p) => SHOWN.includes(p.id)))).catch(() => {});
   }, []);
 
   const claim = async () => {
@@ -51,47 +46,18 @@ export default function CreditPlans({ claimed, onBalance }) {
     }
   };
 
-  // Razorpay Standard Checkout: our backend creates the order, Razorpay's popup takes the payment,
-  // and the backend adds credits only after it has checked Razorpay's signature.
   const buy = async (plan) => {
     if (!user) return;
     setBusy(plan.id);
     try {
-      await loadRazorpay();
-      const { data: o } = await api.post("/payments/razorpay/order", { plan_id: plan.id });
-      track("checkout_start", { plan: plan.id });
-      const rzp = new window.Razorpay({
-        key: o.key_id,
-        order_id: o.order_id,
-        amount: o.amount,
-        currency: o.currency,
-        name: "Productify",
-        description: `${plan.name} credit pack (${money(plan.credits)} credit)`,
-        prefill: o.prefill,
-        theme: { color: "#c8f560" },
-        handler: async (resp) => {
-          try {
-            const r = await api.post("/payments/razorpay/verify", resp);
-            toast.success(`${money(r.data.added)} of credit added.`);
-            track("purchase", { plan: plan.id });
-            onBalance?.(r.data.compute_credits);
-            creditsChanged();
-          } catch (err) {
-            toast.error(getErrorMessage(err, "We couldn't confirm the payment. Contact billing@productifynow.com."));
-          } finally {
-            setBusy(false);
-          }
-        },
-        modal: { ondismiss: () => { setBusy(false); toast("Payment cancelled."); } },
-      });
-      rzp.on("payment.failed", (r) => {
-        setBusy(false);
-        toast.error(r?.error?.description || "Payment failed. No money was taken, or it will be refunded automatically.");
-      });
-      rzp.open();
+      const r = await buyCredits({ plan_id: plan.id, name: `${plan.name} credit pack`, credits: plan.credits });
+      if (r.status === "paid") { toast.success(`${money(r.added)} of credit added.`); onBalance?.(r.balance); }
+      if (r.status === "waiting") toast("We're still confirming your payment. If it went through, your credits arrive within about 15 minutes, even if you close this page.");
+      if (r.status === "cancelled") toast("Payment cancelled.");
     } catch (err) {
+      toast.error(err.message);
+    } finally {
       setBusy(false);
-      toast.error(getErrorMessage(err, "Couldn't start the payment"));
     }
   };
 

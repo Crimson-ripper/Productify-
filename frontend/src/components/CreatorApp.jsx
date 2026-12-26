@@ -1,4 +1,4 @@
-import { Wand2, FlaskConical, Images, Wallet, Cpu, Mic, Clapperboard, AtSign, Heart, Network, BookOpen } from "lucide-react";
+import { Wand2, FlaskConical, Images, Wallet, ReceiptText, Cpu, Mic, Clapperboard, AtSign, Heart, Network, BookOpen } from "lucide-react";
 import AppFrame, { inPaths } from "@/components/AppFrame";
 import "@/console.css";
 import "@/creator.css";
@@ -16,7 +16,8 @@ const ITEMS = [
   { label: "Video editor", icon: Clapperboard, soon: true, group: "Coming" },
   { label: "Voice & music", icon: Mic, soon: true, group: "Coming" },
   { to: "/instances", label: "My machines", icon: Cpu, auth: true, group: "Account" },
-  { to: "/credits", label: "Credits & usage", icon: Wallet, auth: true, group: "Account" },
+  { to: "/credits", label: "Credit store", icon: Wallet, auth: true, group: "Account" },
+  { to: "/usage", label: "Usage", icon: ReceiptText, auth: true, group: "Account" },
 ];
 export const CREATOR_PATHS = ["/creator-studio"];
 export const isCreatorPath = (p) => inPaths(CREATOR_PATHS, p);

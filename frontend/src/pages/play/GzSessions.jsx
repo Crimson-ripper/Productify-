@@ -45,7 +45,7 @@ export default function GzSessions() {
           </div>
         )}
       </section>
-      <p className="gza-note">Charges also appear in your <Link to="/credits">credit history</Link>. Setup time isn't charged.</p>
+      <p className="gza-note">Charges also appear in your <Link to="/usage">credit history</Link>. Setup time isn't charged.</p>
     </div>
   );
 }

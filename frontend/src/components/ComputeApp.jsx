@@ -1,4 +1,4 @@
-import { Home, Cpu, Server, LayoutTemplate, HardDrive, Wallet, Settings } from "lucide-react";
+import { Home, Cpu, Server, LayoutTemplate, HardDrive, Wallet, ReceiptText, Settings } from "lucide-react";
 import AppFrame, { inPaths } from "@/components/AppFrame";
 import "@/console.css";
 
@@ -9,11 +9,12 @@ const ITEMS = [
   { to: "/instances", label: "My instances", icon: Server, auth: true, group: "Compute" },
   { label: "Templates", icon: LayoutTemplate, soon: true, group: "Workspace" },
   { label: "Storage", icon: HardDrive, soon: true, group: "Workspace" },
-  { to: "/credits", label: "Credits & usage", icon: Wallet, auth: true, group: "Account" },
+  { to: "/credits", label: "Credit store", icon: Wallet, auth: true, group: "Account" },
+  { to: "/usage", label: "Usage", icon: ReceiptText, auth: true, group: "Account" },
   { to: "/profile", label: "Settings", icon: Settings, auth: true, group: "Account" },
 ];
 // Paths that render inside the console (App.js also hides the marketing footer on these).
-export const CONSOLE_PATHS = ["/compute", "/rentals", "/instances", "/credits", "/profile"];
+export const CONSOLE_PATHS = ["/compute", "/rentals", "/instances", "/credits", "/usage", "/profile"];
 export const isConsolePath = (p) => inPaths(CONSOLE_PATHS, p);
 
 export default function ComputeApp() {

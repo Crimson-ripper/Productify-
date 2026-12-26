@@ -1,0 +1,73 @@
+/* Credit store (/credits, 2026-12-26): a game-style shop inside the app frame, on both sites.
+   Forest shop menu, pale stage, white cards; lime for actions, coral only for bonus badges and errors. */
+.cst{--cs-ink:#0f1a0c;--cs-mut:#56604f;--cs-line:#dfe5d6;--cs-soft:#f3f7ea;--cs-lime:#c8f04c;--cs-forest:#14210e;--cs-green:#3f6b0a;--cs-coral:#c43d2b;
+  display:grid;grid-template-columns:218px minmax(0,1fr);min-height:calc(100vh - 70px);padding:0!important;background:var(--cs-soft)!important;color:var(--cs-ink);font:16px/1.5 'Geist',system-ui,sans-serif}
+.cst *{min-width:0}
+.cst-menu{background:var(--cs-forest);padding:24px 14px;display:grid;gap:4px;align-content:start}
+.cst-menu button{display:flex;align-items:center;gap:12px;min-height:50px;padding:0 14px;border:0;border-radius:12px;background:none;color:#dfe9d3;font:600 15.5px 'Geist',system-ui,sans-serif;text-align:left;cursor:pointer;white-space:nowrap}
+.cst-menu button svg{flex:none}
+.cst-menu button:hover{background:#22321a}
+.cst-menu button[aria-current=page]{background:var(--cs-lime);color:var(--cs-ink)}
+.cst-menu button:focus-visible{outline:2px solid #fff!important;outline-offset:2px}
+.cst-pane{padding:22px clamp(16px,2.6vw,36px) 56px;display:grid;gap:20px;align-content:start;max-width:1120px;width:100%}
+.cst-bar{display:flex;flex-wrap:wrap;gap:4px 18px;justify-content:space-between;align-items:center;color:var(--cs-mut)}
+.cst-bar b{color:var(--cs-ink);font-size:19px}
+.cst-bar a,.cst-small a{color:var(--cs-green);font-weight:600;text-decoration:underline;text-underline-offset:3px;padding:8px 0}
+.cst p{margin:0}
+.cst-test{background:#fff4dc;color:#6b4100;border-radius:12px;padding:10px 14px}
+.cst .cst-pane h1{margin:0!important;font-size:clamp(28px,3.4vw,42px)!important;line-height:1.08!important;word-spacing:.12em!important;color:var(--cs-ink)!important}
+.cst .cst-pane h2{margin:0!important;font-weight:650!important;font-size:21px!important;line-height:1.2!important;color:inherit!important;letter-spacing:-.01em!important}
+.cst-head p{color:var(--cs-mut);max-width:62ch;margin-top:6px}
+.cst-small{color:var(--cs-mut);font-size:14px}
+.cst-btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border-radius:99px;border:1px solid var(--cs-ink);background:#fff;color:var(--cs-ink);font:600 15.5px 'Geist',system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.cst-btn:hover{background:var(--cs-soft)}
+.cst-btn.go{background:var(--cs-lime);border-color:var(--cs-lime)}.cst-btn.go:hover{background:#b9e23a}
+.cst-btn.dark{background:var(--cs-forest);border-color:var(--cs-forest);color:#fff}.cst-btn.dark:hover{background:#22341a}
+.cst-btn:disabled{opacity:.55;cursor:not-allowed}
+.cst-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.cst-card{position:relative;display:flex;flex-direction:column;padding:0;border:2px solid transparent;border-radius:18px;background:#fff;color:var(--cs-ink);font:inherit;text-align:center;overflow:hidden;box-shadow:0 2px 0 #d5dec6;transition:transform .15s,border-color .15s}
+button.cst-card{cursor:pointer}
+button.cst-card:hover:not(:disabled){transform:translateY(-3px);border-color:var(--cs-green)}
+button.cst-card:disabled{cursor:not-allowed}
+.cst-art{display:grid;place-items:end center;height:142px;background:linear-gradient(#f7fce8,#d9ee9c)}
+.cst-art .credit-art{height:130px;width:100%}
+.cst-card strong{font-size:20px;letter-spacing:-.02em;padding:13px 10px 0}
+.cst-card small{color:var(--cs-mut);font-size:14px;padding:2px 10px 12px}
+.cst-price{margin-top:auto;background:var(--cs-forest);color:#fff;font-weight:700;font-size:17px;padding:11px 8px}
+.cst-price i{font-style:normal;font-weight:500;font-size:14px;color:#cfdcc0;margin-left:4px}
+.cst-bonus{position:absolute;top:11px;left:11px;background:var(--cs-coral);color:#fff;font-weight:700;font-size:14px;line-height:1.4;padding:3px 11px;border-radius:99px}
+.cst-custom{padding:18px;gap:10px;text-align:left}
+.cst-custom .cst-btn{margin-top:auto}
+.cst label{display:grid;gap:6px;font-weight:600;font-size:15px;color:var(--cs-ink)}
+.cst input{width:100%;min-height:48px;border:1px solid #98a48b;border-radius:12px;padding:0 14px;background:#fff;color:var(--cs-ink);font:16px 'Geist',system-ui,sans-serif}
+.cst-hero{display:grid;grid-template-columns:1.15fr 1fr;align-items:end;border-radius:22px;overflow:hidden;background:linear-gradient(120deg,#d5f36f,#b5dc3a)}
+.cst-hero>div{padding:28px}.cst-hero p{margin:10px 0 18px;max-width:38ch;color:var(--cs-ink)}
+.cst-hero .credit-art{width:100%;height:220px;display:block}
+.cst-need{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;background:var(--cs-lime);border-radius:18px;padding:18px 22px}
+.cst-plan{display:grid;gap:12px;align-content:start;background:#fff;border-radius:18px;padding:22px}
+.cst-plan strong{font-size:32px;letter-spacing:-.03em;line-height:1}.cst-plan strong small{font-size:15px;font-weight:500;letter-spacing:0;color:var(--cs-mut)}
+.cst-plan ul{list-style:none;margin:0;padding:0}.cst-plan li{padding:7px 0;border-top:1px solid var(--cs-line);font-size:15px}
+.cst-two{display:grid;grid-template-columns:1.25fr 1fr;gap:18px;align-items:start}
+.cst-form{display:grid;gap:14px;align-content:start;background:#fff;border-radius:18px;padding:22px}
+.cst-narrow{max-width:480px}.cst-form .credit-art{height:130px}
+.cst-chips{display:flex;flex-wrap:wrap;gap:8px}
+.cst-chips button{min-width:58px;min-height:44px;border:1px solid #98a48b;border-radius:12px;background:#fff;color:var(--cs-ink);font:600 15px 'Geist',system-ui,sans-serif;cursor:pointer}
+.cst-chips button[aria-pressed=true]{background:var(--cs-forest);border-color:var(--cs-forest);color:#fff}
+.cst-err{color:var(--cs-coral);font-weight:600;font-size:15px}
+.cst-sure{display:flex;flex-wrap:wrap;gap:10px;background:var(--cs-soft);border-radius:14px;padding:14px 16px}
+.cst-sure p{flex:1 0 100%;overflow-wrap:anywhere}
+.cst-giftcard{display:grid;gap:8px;border-radius:18px;background:var(--cs-forest);color:#fff;padding:22px}
+.cst-giftcard .credit-art{height:120px;width:100%}.cst-giftcard strong{font-size:32px;letter-spacing:-.03em;line-height:1.05}.cst-giftcard p{color:#dfe9d3;overflow-wrap:anywhere}
+@media(max-width:1180px){.cst-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.cst-two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:900px){
+  .cst{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;min-height:0}
+  .cst-menu{position:relative;grid-auto-flow:column;grid-auto-columns:max-content;overflow-x:auto;padding:8px 16px;scrollbar-width:none}
+  .cst-menu button{min-height:44px}
+}
+@media(max-width:620px){
+  .cst-hero{grid-template-columns:minmax(0,1fr)}.cst-hero>div{padding:22px 20px 0}.cst-hero .credit-art{height:150px}
+  .cst-cards{gap:12px}.cst-art{height:112px}.cst-art .credit-art{height:104px}.cst-card strong{font-size:17px}
+  .cst-price{font-size:16px}.cst-price i{display:block;margin:0}
+  .cst-custom,.cst-plan{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){.cst *{transition:none!important}}

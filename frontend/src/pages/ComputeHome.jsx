@@ -159,7 +159,7 @@ export default function ComputeHome() {
 
       <div className="ch-grid">
         <section className="ch-card ch-rise" style={{ "--i": 6 }} aria-labelledby="ch-recent">
-          <div className="ch-card-head"><div><h2 id="ch-recent">Recent instances</h2><p>Newest first</p></div><Link to="/credits" className="ch-link">Usage by instance <ArrowRight size={14} /></Link></div>
+          <div className="ch-card-head"><div><h2 id="ch-recent">Recent instances</h2><p>Newest first</p></div><Link to="/usage" className="ch-link">Usage by instance <ArrowRight size={14} /></Link></div>
           {!inst ? <Skeleton h={160} /> : !inst.length ? <p className="cv-empty">You haven't started an instance yet.</p> : (
             <ul className="ch-list">
               {inst.slice(0, 6).map((i) => (

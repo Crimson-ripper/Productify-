@@ -40,6 +40,7 @@ from currency_engine import (
     estimate_payout,
     get_commission_rate,
 )
+import credit_store
 import emailer
 import vast_market
 import gamezone.geo as pfy_geo
@@ -4037,13 +4038,19 @@ async def instance_action(inst_id: str, data: InstanceActionInput, user=Depends(
 # ---------- Credits & billing (one place for every way an instance ends) ----------
 MIN_CREDITS_TO_START = 0.50   # USD of credit needed to start or resume
 FREE_BETA_CREDITS = 2.00      # one-time free-tier credit per account (closed beta)
-CREDIT_PLANS = [  # 1 credit = US$1. Paid packs are planned, not on sale (payments aren't live).
+CREDIT_PLANS = [  # 1 credit = US$1. Paid packs are on sale while Razorpay is configured (credit_plans_for_sale).
     {"id": "free", "name": "Free", "price_usd": 0, "credits": FREE_BETA_CREDITS, "bonus_pct": 0, "available": True,
      "points": ["One-time $2 of credit per account", "About 4 hours on a $0.50/hr GPU", "PyTorch and Python environments"]},
+    {"id": "mini", "name": "Mini", "price_usd": 5, "credits": 5, "bonus_pct": 0, "available": False,
+     "points": ["$5 of credit", "Credits don't expire", "Email support"]},
+    {"id": "small", "name": "Small", "price_usd": 10, "credits": 10.25, "bonus_pct": 2.5, "available": False,
+     "points": ["$10.25 of credit for $10", "Credits don't expire", "Email support"]},
     {"id": "starter", "name": "Starter", "price_usd": 20, "credits": 21, "bonus_pct": 5, "available": False,
      "points": ["$21 of credit for $20", "Credits don't expire", "Email support"]},
     {"id": "builder", "name": "Builder", "price_usd": 50, "credits": 53, "bonus_pct": 6, "available": False,
      "points": ["$53 of credit for $50", "Credits don't expire", "Priority email support"]},
+    {"id": "max", "name": "Max", "price_usd": 100, "credits": 108, "bonus_pct": 8, "available": False,
+     "points": ["$108 of credit for $100", "Credits don't expire", "Priority email support"]},
 ]
 
 
@@ -6330,6 +6337,7 @@ RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip() 
 
 class RazorpayOrderInput(BaseModel):
     plan_id: str
+    amount_usd: Optional[int] = None  # only for plan_id "custom" (2026-12-26)
 
 
 class RazorpayVerifyInput(BaseModel):
@@ -6351,7 +6359,13 @@ def credit_plans_for_sale() -> list:
 async def razorpay_create_order(data: RazorpayOrderInput, user=Depends(current_user)):
     if not razorpay_ready():
         raise HTTPException(503, "Payments aren't available right now.")
-    plan = next((p for p in CREDIT_PLANS if p["id"] == data.plan_id and p["price_usd"] > 0), None)
+    if data.plan_id == "custom":
+        try:
+            plan = credit_store.custom_pack(data.amount_usd)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    else:
+        plan = next((p for p in CREDIT_PLANS if p["id"] == data.plan_id and p["price_usd"] > 0), None)
     if not plan:
         raise HTTPException(400, "Unknown credit pack.")
     # Credits are priced in USD; Razorpay charges INR at today's rate, rounded up to the rupee.
@@ -6473,6 +6487,10 @@ async def razorpay_reconcile_loop():
             await reconcile_razorpay_orders()
         except Exception as e:
             logger.warning(f"razorpay reconcile loop: {e}")
+        try:
+            await finish_stuck_gifts()
+        except Exception as e:
+            logger.warning(f"gift recovery: {e}")
 
 
 @api.post("/payments/razorpay/verify")
@@ -6492,6 +6510,195 @@ async def razorpay_verify_payment(data: RazorpayVerifyInput, user=Depends(curren
     await credit_paid_order(tx, data.razorpay_payment_id)
     u = await db.users.find_one({"id": user["id"]}) or {}
     return {"ok": True, "added": tx["credits"], "compute_credits": float(u.get("compute_credits", 0.0))}
+
+
+# ---- Credit store: gifts and codes (2026-12-26; rules in credit_store.py) ----
+async def giftable_credits(user_id: str) -> float:
+    """Bought credits the user still has and isn't already using on a running machine."""
+    rows = await db.credit_ledger.find({"user_id": user_id}, {"_id": 0, "delta": 1, "kind": 1, "at": 1}).sort("at", 1).to_list(20000)
+    return max(0.0, round(min(credit_store.bought_left(rows), await spendable_credits(user_id)), 2))
+
+
+async def gifted_today(user_id: str) -> float:
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    rows = await db.credit_gifts.find({"from_id": user_id, "status": {"$in": ["started", "done"]}, "at": {"$gte": since}},
+                                      {"_id": 0, "credits": 1}).to_list(1000)
+    return sum(float(r["credits"]) for r in rows)
+
+
+@api.get("/credits/store")
+async def credit_store_view(user=Depends(current_user)):
+    """Everything the store page shows. Rupee amounts use today's rate, rounded up as at checkout."""
+    def inr(usd):
+        return int(math.ceil(currency_service.convert(usd, "USD", "INR")))
+    return {
+        "packs": [{**{k: p[k] for k in ("id", "name", "price_usd", "credits", "available")}, "inr": inr(p["price_usd"])}
+                  for p in credit_plans_for_sale() if p["price_usd"]],
+        "custom": {"min": credit_store.CUSTOM_MIN, "max": credit_store.CUSTOM_MAX, "available": razorpay_ready()},
+        "inr_rate": currency_service.convert(1.0, "USD", "INR"),
+        "test_mode": RAZORPAY_KEY_ID.startswith("rzp_test"),
+        "monthly_plans": [{**p, "inr": inr(p["price_usd"]), "available": False} for p in credit_store.MONTHLY_PLANS],
+        "free": {"credits": FREE_BETA_CREDITS, "claimed": bool(user.get("free_credits_claimed_at"))},
+        "gift": {"giftable": await giftable_credits(user["id"]), "sent_today": await gifted_today(user["id"]),
+                 "max": credit_store.GIFT_MAX, "daily_max": credit_store.GIFT_DAILY_MAX},
+    }
+
+
+class CreditGiftInput(BaseModel):
+    to: str = Field(min_length=3, max_length=254)
+    credits: int
+    message: str = Field("", max_length=200)
+    request_id: str = Field(min_length=8, max_length=64)  # made by the page once per gift, so a double click sends one
+
+
+async def _deliver_gift(gift: dict) -> bool:
+    """Second half of a gift, after the sender was debited; safe to run again. True if this call delivered it."""
+    res = await db.users.update_one({"id": gift["to_id"], "gifts_in": {"$ne": gift["id"]}},
+                                    {"$inc": {"compute_credits": float(gift["credits"])}, "$addToSet": {"gifts_in": gift["id"]}})
+    delivered = bool(getattr(res, "modified_count", 0))
+    await db.credit_gifts.update_one({"id": gift["id"]}, {"$set": {"status": "done"}})
+    if delivered:
+        note = f": {gift['message']}" if gift.get("message") else ""
+        await credit_log(gift["from_id"], -float(gift["credits"]), "gift_out", f"Gift to {gift['to_email']}", gift["id"])
+        await credit_log(gift["to_id"], float(gift["credits"]), "gift_in", f"Gift from {gift['from_name']}{note}", gift["id"])
+    return delivered
+
+
+@api.post("/credits/gift")
+async def gift_credits(data: CreditGiftInput, user=Depends(current_user)):
+    """Move bought credits to another user's balance. They can spend them but not gift them on or cash them out."""
+    uid, n = user["id"], data.credits
+    if not 1 <= n <= credit_store.GIFT_MAX:
+        raise HTTPException(400, f"Send a whole number from 1 to {credit_store.GIFT_MAX}.")
+    try:
+        message = credit_store.clean_message(data.message)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    gift_id = "cg-" + hashlib.sha256(f"{uid}:{data.request_id}".encode()).hexdigest()[:24]
+    now = datetime.now(timezone.utc)
+    # One gift at a time per sender, so two at once can't both pass the limits below.
+    lock = await db.users.update_one({"id": uid, "gift_lock": {"$not": {"$gt": now.isoformat()}}},
+                                     {"$set": {"gift_lock": (now + timedelta(seconds=30)).isoformat()}})
+    if not getattr(lock, "modified_count", 0):
+        raise HTTPException(409, "Your last gift is still being sent. Try again in a moment.")
+    try:
+        old = await db.credit_gifts.find_one({"id": gift_id}, {"_id": 0})
+        if old and old["status"] == "done":
+            return {"ok": True, "sent": old["credits"], "to": old["to_email"]}
+        if old:
+            raise HTTPException(409, "This gift is still being sent. Check your usage in a few minutes.")
+        # Limits before the email lookup: only someone with bought credits can learn whether an address has an account.
+        have = await giftable_credits(uid)
+        if n > have:
+            raise HTTPException(402, f"You can gift credits you've bought. You have {have:.2f} of those right now.")
+        if await gifted_today(uid) + n > credit_store.GIFT_DAILY_MAX:
+            raise HTTPException(429, f"You can gift up to {credit_store.GIFT_DAILY_MAX} credits in 24 hours.")
+        to = await db.users.find_one({"email": data.to.strip().lower()}, {"_id": 0})
+        if not to or to.get("banned") or email_unverified(to):
+            raise HTTPException(404, "No active Productify account uses that email. Ask them to sign up first.")
+        if to["id"] == uid:
+            raise HTTPException(400, "That's your own account.")
+        gift = {"id": gift_id, "from_id": uid, "from_name": (user.get("name") or "A Productify user")[:40], "to_id": to["id"],
+                "to_email": to["email"], "credits": n, "message": message, "status": "started", "at": now.isoformat()}
+        await db.credit_gifts.insert_one(dict(gift))
+        res = await db.users.update_one({"id": uid, "compute_credits": {"$gte": n}, "gifts_out": {"$ne": gift_id}},
+                                        {"$inc": {"compute_credits": -float(n)}, "$addToSet": {"gifts_out": gift_id}})
+        if not getattr(res, "modified_count", 0):
+            await db.credit_gifts.update_one({"id": gift_id}, {"$set": {"status": "cancelled"}})
+            raise HTTPException(402, "Your balance changed. Nothing was sent; try again.")
+        await _deliver_gift(gift)
+        spawn(emailer.gift_received(to["email"], to.get("name") or "there", gift["from_name"], n))
+        return {"ok": True, "sent": n, "to": to["email"]}
+    finally:
+        await db.users.update_one({"id": uid}, {"$set": {"gift_lock": ""}})
+
+
+async def finish_stuck_gifts(now: datetime = None):
+    """A gift cut off by a restart: deliver it if the sender was already debited, otherwise cancel it."""
+    before = ((now or datetime.now(timezone.utc)) - timedelta(minutes=2)).isoformat()
+    for g in await db.credit_gifts.find({"status": "started", "at": {"$lte": before}}, {"_id": 0}).to_list(100):
+        if await db.users.find_one({"id": g["from_id"], "gifts_out": g["id"]}, {"_id": 0, "id": 1}):
+            await _deliver_gift(g)
+            logger.info(f"gift {g['id']} delivered after an interruption")
+        else:
+            await db.credit_gifts.update_one({"id": g["id"], "status": "started"}, {"$set": {"status": "cancelled"}})
+
+
+class CreditCodeInput(BaseModel):
+    code: str = Field(min_length=1, max_length=60)
+
+
+@api.post("/credits/redeem")
+async def redeem_credit_code(data: CreditCodeInput, user=Depends(current_user)):
+    """Add a code's credits, once per account. Wrong guesses are limited to 10 an hour."""
+    now = datetime.now(timezone.utc)
+    misses = {"user_id": user["id"], "at": {"$gte": (now - timedelta(hours=1)).isoformat()}}
+    if len(await db.credit_code_misses.find(misses, {"_id": 0, "at": 1}).to_list(10)) >= 10:
+        raise HTTPException(429, "Too many tries. Wait an hour and try again.")
+    try:
+        code = credit_store.clean_code(data.code)
+    except ValueError:
+        code = ""
+    row = await db.credit_codes.find_one({"code": code}, {"_id": 0}) if code else None
+    if not row or not row["active"] or (row.get("expires_at") and row["expires_at"] < now.isoformat()):
+        await db.credit_code_misses.insert_one({"user_id": user["id"], "at": now.isoformat()})
+        raise HTTPException(404, "That code isn't valid.")
+    if code in (user.get("redeemed_codes") or []):
+        raise HTTPException(409, "You've already used this code.")
+    took = await db.credit_codes.update_one({"code": code, "active": True, "uses_left": {"$gt": 0}}, {"$inc": {"uses_left": -1}})
+    if not getattr(took, "modified_count", 0):
+        raise HTTPException(410, "This code has been used up.")
+    res = await db.users.update_one({"id": user["id"], "redeemed_codes": {"$ne": code}},
+                                    {"$inc": {"compute_credits": float(row["credits"])}, "$addToSet": {"redeemed_codes": code}})
+    if not getattr(res, "modified_count", 0):  # the same account, twice at once
+        await db.credit_codes.update_one({"code": code}, {"$inc": {"uses_left": 1}})
+        raise HTTPException(409, "You've already used this code.")
+    await credit_log(user["id"], float(row["credits"]), "code", f"Code {code}", code)
+    return {"ok": True, "added": float(row["credits"])}
+
+
+class AdminCreditCodeInput(BaseModel):
+    code: str = Field(min_length=4, max_length=60)
+    credits: float = Field(gt=0, le=100)
+    uses: int = Field(ge=1, le=1000)
+    days: int = Field(30, ge=1, le=365)
+    note: str = Field("", max_length=120)
+
+
+def _require_full_admin(user: dict):
+    if user.get("role") != "admin":
+        raise HTTPException(403, "Only a full admin can manage credit codes.")
+
+
+@api.get("/admin/credit-codes")
+async def admin_list_credit_codes(user=Depends(current_user)):
+    _require_full_admin(user)
+    return await db.credit_codes.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+@api.post("/admin/credit-codes")
+async def admin_create_credit_code(data: AdminCreditCodeInput, user=Depends(current_user)):
+    _require_full_admin(user)
+    try:
+        code = credit_store.clean_code(data.code)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if await db.credit_codes.find_one({"code": code}, {"_id": 0, "code": 1}):
+        raise HTTPException(409, "That code already exists. Codes can't be reused.")
+    now = datetime.now(timezone.utc)
+    row = {"code": code, "credits": round(data.credits, 2), "uses": data.uses, "uses_left": data.uses, "active": True, "note": data.note.strip(),
+           "expires_at": (now + timedelta(days=data.days)).isoformat(), "created_at": now.isoformat(), "created_by": user.get("email", "")}
+    await db.credit_codes.insert_one(dict(row))
+    return row
+
+
+@api.post("/admin/credit-codes/{code}/stop")
+async def admin_stop_credit_code(code: str, user=Depends(current_user)):
+    _require_full_admin(user)
+    res = await db.credit_codes.update_one({"code": code.upper()}, {"$set": {"active": False}})
+    if not getattr(res, "modified_count", 0):
+        raise HTTPException(404, "Code not found, or already stopped.")
+    return {"ok": True}
 
 
 @api.get("/credits/history")
@@ -7681,6 +7888,10 @@ async def startup():
         await db.gz_telemetry.create_index("created", expireAfterSeconds=365 * 86400)  # privacy policy: 12 months
         await db.app_signin_codes.create_index("created", expireAfterSeconds=3600)
         await db.payment_transactions.create_index("razorpay_order_id", sparse=True)
+        await db.credit_codes.create_index("code", unique=True)
+        await db.credit_gifts.create_index("id", unique=True)
+        await db.credit_gifts.create_index([("from_id", 1), ("at", -1)])
+        await db.credit_code_misses.create_index([("user_id", 1), ("at", -1)])
         await db.payment_transactions.create_index([("user_id", 1), ("created_at", -1)])
     except Exception as e:
         logger.warning(f"Could not create payment indexes: {e}")

@@ -2626,3 +2626,10 @@ header.topbar,.footer-grid{border:0!important}
 .ss figcaption small{display:block;font-weight:500;color:var(--subtle);font-size:12px}
 @media(max-width:700px){.ss-row{grid-template-columns:minmax(0,1fr)}}
 .gzi a svg{display:inline;vertical-align:-1px;margin-left:2px}
+/* Usage page (was Credits & usage, 2026-12-26) */
+.usage-title{margin:0 0 14px;font-size:clamp(28px,3.4vw,42px)}
+.usage-head{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;align-items:baseline}
+.usage-head a{font-weight:600;text-decoration:underline;text-underline-offset:3px}
+/* The theme makes these buttons dark, the console styles made their text dark too: keep the text readable on Usage. */
+html.theme-a .cx-light .cx-main .credits-hero .primary-button,html.theme-a .cx-light .cx-main .cp-plan .primary-button{color:#fff!important}
+html.theme-a .cx-light .cx-main .credits-hero .primary-button:hover,html.theme-a .cx-light .cx-main .cp-plan .primary-button:hover{background:#22341a!important}

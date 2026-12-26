@@ -140,6 +140,16 @@ async def credits_zero(to: str, name: str, grace_minutes: int, min_topup: float)
                f"{grace_minutes} minutes. Top up at least {money(min_topup)} to keep it running: {SITE}/credits")
 
 
+async def gift_received(to: str, name: str, sender: str, credits: int):
+    amount = f"{credits} credit{'' if credits == 1 else 's'}"
+    await send(to, f"You've been gifted {amount} on Productify",
+               _layout("You have a gift",
+                       _p(f"Hi {name}, {sender} sent you {amount}. They're already in your balance.") +
+                       _p("Use them for GPU time, Gamezone sessions and Originals. Gifted credits can't be cashed out or passed on."),
+                       ("See your balance", f"{SITE}/usage")),
+               f"Hi {name},\n\n{sender} sent you {amount} on Productify. They're already in your balance: {SITE}/usage")
+
+
 async def gpu_available(to: str, gpu: str, rental_id: str):
     url = f"{SITE}/rental/{rental_id}"
     await send(to, f"A {gpu} is available on Productify",

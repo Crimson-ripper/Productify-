@@ -6,6 +6,7 @@ import { api, money, getErrorMessage } from "@/lib/api";
 import { DEFAULT_TEMPLATES } from "@/lib/templates";
 import { DISK_PRICE_PER_GB_HOUR, MIN_CREDITS_TO_LAUNCH, hourlyTotal } from "@/lib/compute";
 import { useCredits } from "@/contexts/CreditsContext";
+import { storeLink } from "@/lib/creditStore";
 import TemplateIcon from "@/components/TemplateIcon";
 import Availability, { availabilityOf, UNAVAILABLE_REASON } from "@/components/Availability";
 
@@ -92,7 +93,7 @@ export default function LaunchPanel({ rental, onClose, onLaunched }) {
             {busy ? <><Loader2 size={17} className="spin" /> Starting…</> : <><Zap size={17} /> Start instance</>}
           </button>
           {!canLaunch && credits != null && (
-            <p className="lp-why">{avail !== "available" ? UNAVAILABLE_REASON[avail] : <>You need at least {money(MIN_CREDITS_TO_LAUNCH)} in credits. <Link to="/credits#credit-packs">Add credits</Link></>}</p>
+            <p className="lp-why">{avail !== "available" ? UNAVAILABLE_REASON[avail] : <>You need at least {money(MIN_CREDITS_TO_LAUNCH)} in credits. <Link to={storeLink({ need: Math.max(MIN_CREDITS_TO_LAUNCH, perHour) - bal, back: "/rentals", what: `an hour on ${rental.gpu}` })}>Add credits</Link></>}</p>
           )}
           <Link to={`/rentals/reserve/${rental.id}`} className="lp-full">Open the full page</Link>
         </footer>
