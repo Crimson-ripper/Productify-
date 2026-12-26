@@ -1,8 +1,11 @@
 """Razorpay credit packs: order creation and signature verification (no network)."""
+import asyncio
 import hashlib
 import hmac
+import json
 import os
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 os.environ.setdefault("MONGO_URL", "mongodb://127.0.0.1:1")
@@ -14,15 +17,50 @@ os.environ.setdefault("ADMIN_PASSWORD", "x")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import server  # noqa: E402
-from tests.test_gamezone_node_sessions import _Coll  # noqa: E402
+from tests.test_gamezone_node_sessions import _Coll, _Cursor  # noqa: E402
 
-SECRET = "test_secret_value"
+SECRET, HOOK_SECRET = "test_secret_value", "hook_secret_value"
+
+
+def _hit(doc, query):
+    """Mongo's rules for the operators the payment code uses, including $ne / equality on a list field."""
+    for k, v in query.items():
+        have = doc.get(k)
+        same = lambda x: x in have if isinstance(have, list) else have == x
+        if not isinstance(v, dict):
+            if not same(v):
+                return False
+            continue
+        if ("$in" in v and have not in v["$in"]) or ("$ne" in v and same(v["$ne"])):
+            return False
+        if ("$gte" in v and not have >= v["$gte"]) or ("$lte" in v and not have <= v["$lte"]) or ("$gt" in v and not have > v["$gt"]):
+            return False
+    return True
+
+
+class _PayColl(_Coll):
+    async def find_one(self, query, projection=None):
+        return next((dict(r) for r in self.rows if _hit(r, query)), None)
+
+    def find(self, query, projection=None):
+        return _Cursor([r for r in self.rows if _hit(r, query)])
+
+    async def update_one(self, query, update):
+        for r in self.rows:
+            if _hit(r, query):
+                r.update(update.get("$set", {}))
+                for k, v in update.get("$inc", {}).items():
+                    r[k] = r.get(k, 0) + v
+                for k, v in update.get("$addToSet", {}).items():
+                    r[k] = r.get(k, []) + ([v] if v not in r.get(k, []) else [])
+                return type("R", (), {"modified_count": 1})()
+        return type("R", (), {"modified_count": 0})()
 
 
 class _DB:
     def __init__(self):
-        self.users = _Coll([{"id": "u1", "name": "Ana", "email": "ana@example.com", "compute_credits": 1.0}])
-        self.payment_transactions = _Coll()
+        self.users = _PayColl([{"id": "u1", "name": "Ana", "email": "ana@example.com", "compute_credits": 1.0}])
+        self.payment_transactions = _PayColl()
         self.credit_ledger = _Coll()
         self.instances = _Coll()
 
@@ -38,6 +76,7 @@ class _Resp:
 class _Http:
     """Stands in for httpx.AsyncClient; records the order request."""
     calls, reply = [], _Resp(200, {"id": "order_T1", "amount": 0, "currency": "INR"})
+    gets, payments = [], _Resp(200, {"items": []})
 
     def __init__(self, *a, **k):
         pass
@@ -55,6 +94,10 @@ class _Http:
             body["amount"] = json["amount"]
         return _Resp(_Http.reply.status_code, body)
 
+    async def get(self, url, auth=None):
+        _Http.gets.append(url)
+        return _Http.payments
+
 
 def sign(order_id, payment_id, secret=SECRET):
     return hmac.new(secret.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
@@ -63,17 +106,19 @@ def sign(order_id, payment_id, secret=SECRET):
 class RazorpayTests(unittest.TestCase):
     def setUp(self):
         self.db = _DB()
-        self._orig = (server.db, server.RAZORPAY_KEY_ID, server.RAZORPAY_KEY_SECRET)
+        self._orig = (server.db, server.RAZORPAY_KEY_ID, server.RAZORPAY_KEY_SECRET, server.RAZORPAY_WEBHOOK_SECRET)
+        server.RAZORPAY_WEBHOOK_SECRET = HOOK_SECRET
         server.db, server.RAZORPAY_KEY_ID, server.RAZORPAY_KEY_SECRET = self.db, "rzp_test_x", SECRET
         server.app.dependency_overrides[server.current_user] = lambda: {"id": "u1", "name": "Ana", "email": "ana@example.com"}
         _Http.calls, _Http.reply = [], _Resp(200, {"id": "order_T1", "amount": 0, "currency": "INR"})
+        _Http.gets, _Http.payments = [], _Resp(200, {"items": []})
         self.patch = mock.patch.object(server.httpx, "AsyncClient", _Http)
         self.patch.start()
         self.c = TestClient(server.app)
 
     def tearDown(self):
         self.patch.stop()
-        server.db, server.RAZORPAY_KEY_ID, server.RAZORPAY_KEY_SECRET = self._orig
+        server.db, server.RAZORPAY_KEY_ID, server.RAZORPAY_KEY_SECRET, server.RAZORPAY_WEBHOOK_SECRET = self._orig
         server.app.dependency_overrides.clear()
 
     def order(self, plan="starter"):
@@ -129,6 +174,67 @@ class RazorpayTests(unittest.TestCase):
         self.order()
         return self.c.post("/api/payments/razorpay/verify", json={
             "razorpay_order_id": "order_T1", "razorpay_payment_id": "pay_1", "razorpay_signature": sign("order_T1", "pay_1")})
+
+    # ---- paid, but the browser never came back (2026-12-26) ----
+    def payment(self, **over):
+        tx = self.db.payment_transactions.rows[0]
+        return {"id": "pay_1", "order_id": "order_T1", "status": "captured", "currency": "INR", "amount": round(tx["amount"] * 100),
+                "amount_refunded": 0, **over}
+
+    def hook(self, pay, event="payment.captured", secret=HOOK_SECRET):
+        raw = json.dumps({"event": event, "payload": {"payment": {"entity": pay}}}).encode()
+        return self.c.post("/api/payments/razorpay/webhook", content=raw, headers={
+            "X-Razorpay-Signature": hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()})
+
+    def balance(self):
+        return self.db.users.rows[0]["compute_credits"]
+
+    def test_webhook_credits_once_across_all_routes(self):
+        self.order()
+        self.assertEqual(self.hook(self.payment()).status_code, 200)
+        self.assertEqual(self.balance(), 22.0)
+        self.hook(self.payment())                                        # Razorpay sends it again
+        self.hook(self.payment(), "order.paid")                          # and as a second event
+        r = self.c.post("/api/payments/razorpay/verify", json={          # and the browser turns up late
+            "razorpay_order_id": "order_T1", "razorpay_payment_id": "pay_1", "razorpay_signature": sign("order_T1", "pay_1")})
+        self.assertEqual((r.status_code, self.balance(), len(self.db.credit_ledger.rows)), (200, 22.0, 1))
+        self.assertEqual(self.db.payment_transactions.rows[0]["payment_status"], "paid")
+
+    def test_webhook_refuses_what_it_should(self):
+        self.order()
+        self.assertEqual(self.hook(self.payment(), secret=SECRET).status_code, 400)          # signed with the wrong secret
+        self.assertEqual(self.c.post("/api/payments/razorpay/webhook", content=b"{}").status_code, 400)
+        for pay in (self.payment(amount=100), self.payment(currency="USD"), self.payment(status="authorized"),
+                    self.payment(status="failed"), self.payment(order_id="order_other"), self.payment(amount_refunded=5)):
+            self.assertEqual(self.hook(pay).status_code, 200)
+        self.hook(self.payment(), "payment.failed")
+        self.assertEqual((self.balance(), self.db.payment_transactions.rows[0]["payment_status"]), (1.0, "pending"))
+        server.RAZORPAY_WEBHOOK_SECRET = ""
+        self.assertEqual(self.hook(self.payment()).status_code, 503)
+
+    def reconcile(self, minutes):
+        return asyncio.run(server.reconcile_razorpay_orders(datetime.now(timezone.utc) + timedelta(minutes=minutes)))
+
+    def test_check_of_unfinished_orders_credits_a_paid_one(self):
+        self.order()
+        _Http.payments = _Resp(200, {"items": [self.payment(id="pay_0", status="failed"), self.payment()]})
+        self.assertEqual((self.reconcile(1), _Http.gets), (0, []))       # too fresh: the browser may still be paying
+        self.assertEqual((self.reconcile(10), self.balance()), (1, 22.0))
+        self.assertEqual((self.reconcile(20), self.balance(), len(_Http.gets)), (0, 22.0, 1))  # settled, not asked again
+
+    def test_check_leaves_unpaid_and_old_orders_alone(self):
+        self.order()
+        self.assertEqual((self.reconcile(10), self.balance()), (0, 1.0))
+        _Http.payments = _Resp(500, {})
+        self.assertEqual(self.reconcile(10), 0)
+        _Http.payments = _Resp(200, {"items": [self.payment()]})
+        self.assertEqual((self.reconcile(4 * 24 * 60), self.balance()), (0, 1.0))
+
+    def test_crash_after_crediting_does_not_credit_again(self):
+        self.order()
+        self.db.users.rows[0].update(compute_credits=22.0, credited_orders=["order_T1"])  # credited, order not yet marked
+        self.hook(self.payment())
+        self.assertEqual((self.balance(), self.db.payment_transactions.rows[0]["payment_status"]), (22.0, "paid"))
 
     def test_purchase_shows_in_history(self):
         self.pay()

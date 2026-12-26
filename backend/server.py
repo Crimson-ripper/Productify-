@@ -6325,6 +6325,7 @@ async def topup_credits(data: CreditTopupInput, user=Depends(current_user)):
 # Keys live only in env (backend/.env locally, Render in production); the secret never reaches the browser.
 RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "").strip()
 RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
+RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip()  # set by us in Razorpay's dashboard; not the key secret
 
 
 class RazorpayOrderInput(BaseModel):
@@ -6385,6 +6386,95 @@ async def razorpay_create_order(data: RazorpayOrderInput, user=Depends(current_u
             "prefill": {"name": user.get("name", ""), "email": user.get("email", "")}}
 
 
+# A payment reaches us three ways: the buyer's browser (verify), Razorpay's webhook, and our own check of
+# unfinished orders (2026-12-26: a buyer who closed the tab after paying used to get no credits). All three
+# end here, so an order is credited once however many of them arrive.
+async def credit_paid_order(tx: dict, payment_id: str) -> bool:
+    """Add a paid order's credits; True if this call added them. The credits and the order's id go onto the
+    user in one update, so a crash or two calls at once can neither skip the order nor credit it twice."""
+    order_id = tx["razorpay_order_id"]
+    if tx.get("payment_status") == "paid":
+        return False
+    res = await db.users.update_one({"id": tx["user_id"], "credited_orders": {"$ne": order_id}},
+                                    {"$inc": {"compute_credits": float(tx["credits"])}, "$addToSet": {"credited_orders": order_id}})
+    added = bool(getattr(res, "modified_count", 0))
+    if not added and not await db.users.find_one({"id": tx["user_id"], "credited_orders": order_id}, {"_id": 0, "id": 1}):
+        raise RuntimeError(f"no account to credit for paid order {order_id}")
+    await db.payment_transactions.update_one({"razorpay_order_id": order_id}, {"$set": {
+        "payment_status": "paid", "status": "completed", "razorpay_payment_id": payment_id,
+        "updated_at": datetime.now(timezone.utc).isoformat()}})
+    if added:
+        await credit_log(tx["user_id"], float(tx["credits"]), "purchase",
+                         f"Bought {tx.get('plan_id', 'credit').title()} pack · ₹{tx.get('amount', 0):,.0f}", payment_id)
+    return added
+
+
+async def credit_captured_payment(pay: dict) -> bool:
+    """Credit the order behind a payment Razorpay itself reports as captured (webhook or API), if it is one of
+    our credit packs and the amount is right."""
+    if pay.get("status") != "captured" or pay.get("amount_refunded") or not pay.get("order_id"):
+        return False
+    tx = await db.payment_transactions.find_one({"razorpay_order_id": pay["order_id"], "kind": "credits"}, {"_id": 0})
+    if not tx:
+        return False
+    if pay.get("currency") != tx["currency"] or int(pay.get("amount") or 0) != round(float(tx["amount"]) * 100):
+        logger.error(f"Razorpay payment {pay.get('id')} doesn't match order {pay['order_id']}; not credited")
+        return False
+    return await credit_paid_order(tx, pay.get("id", ""))
+
+
+@api.post("/payments/razorpay/webhook")
+async def razorpay_webhook(request: Request):
+    """Razorpay calls this when a payment is captured, whether or not the buyer's browser is still open."""
+    if not RAZORPAY_WEBHOOK_SECRET:
+        raise HTTPException(503, "Webhook isn't configured.")
+    raw = await request.body()  # the signature covers the exact bytes sent
+    expected = hmac.new(RAZORPAY_WEBHOOK_SECRET.encode(), raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected.encode(), request.headers.get("X-Razorpay-Signature", "").encode()):
+        raise HTTPException(400, "Bad signature.")
+    event = json.loads(raw)
+    if event.get("event") in ("payment.captured", "order.paid"):
+        pay = ((event.get("payload") or {}).get("payment") or {}).get("entity") or {}
+        if await credit_captured_payment(pay):
+            logger.info(f"Razorpay webhook credited order {pay.get('order_id')}")
+    return {"ok": True}  # an error above returns 5xx, and Razorpay then retries for 24 hours
+
+
+async def reconcile_razorpay_orders(now: datetime = None) -> int:
+    """Ask Razorpay about credit orders still pending after 5 minutes (up to 3 days old) and credit the paid ones."""
+    if not razorpay_ready():
+        return 0
+    now, credited = now or datetime.now(timezone.utc), 0
+    pending = await db.payment_transactions.find(
+        {"kind": "credits", "provider": "razorpay", "payment_status": "pending",
+         "created_at": {"$gte": (now - timedelta(days=3)).isoformat(), "$lte": (now - timedelta(minutes=5)).isoformat()}},
+        {"_id": 0, "razorpay_order_id": 1}).to_list(500)
+    async with httpx.AsyncClient(timeout=20.0) as http:
+        for tx in pending:
+            oid = tx["razorpay_order_id"]
+            try:
+                r = await http.get(f"https://api.razorpay.com/v1/orders/{oid}/payments", auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
+                if r.status_code != 200:
+                    logger.warning(f"Razorpay check of {oid}: HTTP {r.status_code}")
+                    continue
+                for pay in r.json().get("items") or []:
+                    if await credit_captured_payment(pay):
+                        credited += 1
+                        logger.info(f"Razorpay check credited order {oid}")
+            except Exception as e:
+                logger.warning(f"Razorpay check of {oid} failed: {e}")
+    return credited
+
+
+async def razorpay_reconcile_loop():
+    while True:
+        await asyncio.sleep(600)
+        try:
+            await reconcile_razorpay_orders()
+        except Exception as e:
+            logger.warning(f"razorpay reconcile loop: {e}")
+
+
 @api.post("/payments/razorpay/verify")
 async def razorpay_verify_payment(data: RazorpayVerifyInput, user=Depends(current_user)):
     if not (data.razorpay_order_id and data.razorpay_payment_id and data.razorpay_signature):
@@ -6399,16 +6489,7 @@ async def razorpay_verify_payment(data: RazorpayVerifyInput, user=Depends(curren
     tx = await db.payment_transactions.find_one({"razorpay_order_id": data.razorpay_order_id, "user_id": user["id"]}, {"_id": 0})
     if not tx:
         raise HTTPException(400, "Unknown order.")
-    now_iso = datetime.now(timezone.utc).isoformat()
-    # Atomic: only the first verify flips the order to paid and adds credits (safe against double submits).
-    res = await db.payment_transactions.update_one(
-        {"razorpay_order_id": data.razorpay_order_id, "payment_status": {"$ne": "paid"}},
-        {"$set": {"payment_status": "paid", "status": "completed", "razorpay_payment_id": data.razorpay_payment_id,
-                  "updated_at": now_iso}})
-    if getattr(res, "modified_count", 0):
-        await db.users.update_one({"id": user["id"]}, {"$inc": {"compute_credits": float(tx["credits"])}})
-        await credit_log(user["id"], float(tx["credits"]), "purchase",
-                         f"Bought {tx.get('plan_id', 'credit').title()} pack · ₹{tx.get('amount', 0):,.0f}", data.razorpay_payment_id)
+    await credit_paid_order(tx, data.razorpay_payment_id)
     u = await db.users.find_one({"id": user["id"]}) or {}
     return {"ok": True, "added": tx["credits"], "compute_credits": float(u.get("compute_credits", 0.0))}
 
@@ -7616,6 +7697,7 @@ async def startup():
     asyncio.create_task(node_watchdog_loop())
     asyncio.create_task(currency_sync_loop())
     asyncio.create_task(credit_limit_loop())
+    asyncio.create_task(razorpay_reconcile_loop())
     asyncio.create_task(gpu_watch_loop())
     asyncio.create_task(recover_partner_orders())
     asyncio.create_task(load_bad_machines())
