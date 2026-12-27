@@ -2,12 +2,13 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Cpu, MapPin } from "lucide-react";
 import { money } from "@/lib/api";
 import GpuVisual from "@/components/GpuVisual";
+import { gpuClass } from "@/lib/gpu";
 import Availability, { availabilityOf } from "@/components/Availability";
 
 // onLaunch (console Machines list, signed in): Reserve opens the launch panel instead of the reserve page.
 export default function RentalCard({ r, onLaunch }) {
   return (
-    <article className="rental-card" data-testid={`rental-card-${r.id}`}>
+    <article className={`rental-card ${gpuClass(r.gpu)}`} data-testid={`rental-card-${r.id}`}>
       <Link to={`/rental/${r.id}`} className="rental-card-visual" aria-label={r.title}><GpuVisual rental={r} /></Link>
       <div className="rental-info">
         <div className="node-status-row">

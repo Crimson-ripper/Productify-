@@ -1,187 +1,119 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Wallet, ArrowRight, RotateCcw, Cpu, Activity, Zap, Server, BookOpen } from "lucide-react";
+import { Plus, Server, Wallet, Gift, Gamepad2 } from "lucide-react";
+import { toast } from "sonner";
 import SEO from "@/components/SEO";
-import TemplateIcon from "@/components/TemplateIcon";
-import GpuArt from "@/components/console/GpuArt";
-import { CountUp, Sparkline, AreaChart, Gauge, Skeleton } from "@/components/console/Viz";
-import { api, money } from "@/lib/api";
-import { useAuth } from "@/contexts/AuthContext";
+import GpuChip from "@/components/console/GpuChip";
+import GpuBars, { byGpu, usageDays } from "@/components/console/GpuBars";
+import InstanceTable, { StatusDot, stopInstance } from "@/components/console/InstanceTable";
+import { Jugnu, JugnuLoading, JugnuMessage } from "@/components/console/Jugnu";
+import { Skeleton } from "@/components/console/Viz";
+import { api, getErrorMessage, money } from "@/lib/api";
 import { useCredits } from "@/contexts/CreditsContext";
-import { runtime } from "@/lib/compute";
+import { gpuClass, shortGpu } from "@/lib/gpu";
+import { clock } from "@/lib/compute";
+import useInstances from "@/lib/useInstances";
 
-// GPU console home (/compute), lime-and-white redesign (2026-12-15). Every number comes from /instances and
-// /credits/history; nothing is estimated. "Credit left" = credit balance / the running machines' hourly price.
-const day = (d) => d.toLocaleDateString("en-CA");          // local YYYY-MM-DD
-const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "—");
-const PILL = { running: "run", paused: "wait", terminated: "off", failed: "bad" };
-const hello = () => { const h = new Date().getHours(); return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
-
-function days(n, hist) {                                   // credits used per local day, oldest first
-  const out = [...Array(n)].map((_, k) => { const d = new Date(); d.setDate(d.getDate() - (n - 1 - k)); return { key: day(d), label: n > 7 ? d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) : d.toLocaleDateString(undefined, { weekday: "short" }), value: 0 }; });
-  for (const e of hist?.entries || []) {
-    if (e.delta >= 0) continue;
-    const slot = out.find((x) => x.key === day(new Date(e.at)));
-    if (slot) slot.value += -e.delta;
-  }
-  return out;
-}
+// GPU console home (/compute), 2026-12-26 look. Every number comes from /instances, the live balance and /credits/history;
+// nothing is estimated except "lasts about", which is the balance divided by the running machines' hourly price.
+const NA = "Not available yet";
+const ACTIVE = ["running", "starting", "finding", "paused"];
+const ICON = { purchase: Wallet, free: Gift, gift_in: Gift, gift_out: Gift, code: Gift, gamezone: Gamepad2, original: Gamepad2, promo: Gamepad2, rental: Server };
+const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 6e4)); return m < 1 ? "now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; };
+const span = (h) => (h < 2 ? `${Math.floor(h * 60)} min` : `${Math.floor(h)} h`);
 
 export default function ComputeHome() {
-  const { user } = useAuth();
-  const { live: credits } = useCredits();
-  const [inst, setInst] = useState(null);
-  const [loadedAt, setLoadedAt] = useState(Date.now());
+  const { live: credits, refreshCredits } = useCredits();
+  const { list: inst, error, reload, seconds, cost } = useInstances();
   const [hist, setHist] = useState(null);
+  const [histErr, setHistErr] = useState(false);
   const [range, setRange] = useState(7);
-  const [, tick] = useState(0);
+  const loadHist = useCallback(() => { setHistErr(false); return api.get("/credits/history?limit=500").then((r) => setHist(r.data)).catch(() => setHistErr(true)); }, []);
+  useEffect(() => { loadHist(); }, [loadHist]);
+  const retry = () => { reload(); loadHist(); refreshCredits(); };
+  const stop = async (i) => {
+    try { if (await stopInstance(i)) { toast.success("Machine stopped"); reload(); refreshCredits(); loadHist(); } } catch (e) { toast.error(getErrorMessage(e, "Couldn't stop the machine")); }
+  };
 
-  useEffect(() => {
-    const load = () => api.get("/instances").then((r) => { setInst(r.data); setLoadedAt(Date.now()); }).catch(() => setInst((x) => x || []));
-    load();
-    api.get("/credits/history").then((r) => setHist(r.data)).catch(() => setHist({ entries: [] }));
-    const poll = setInterval(() => { if (document.visibilityState === "visible") load(); }, 30000);
-    const sec = setInterval(() => tick((x) => x + 1), 1000);
-    return () => { clearInterval(poll); clearInterval(sec); };
-  }, []);
-
-  const since = (Date.now() - loadedAt) / 1000;
-  const running = (inst || []).filter((i) => i.status === "running");
-  const live = (i) => (i.status === "running" ? since : 0);
-  const cost = (i) => Number(i.live_cost || 0) + live(i) / 3600 * Number(i.hourly_price || 0);
-  const again = (inst || []).find((i) => i.status !== "running" && i.rental_id);
-  const perHour = running.reduce((a, i) => a + Number(i.hourly_price || 0), 0);
-  const hoursLeft = perHour > 0 && credits != null ? Math.max(0, credits) / perHour : null;
-
-  const d14 = useMemo(() => days(14, hist), [hist]);
-  const d30 = useMemo(() => days(30, hist), [hist]);
-  const week = useMemo(() => d14.slice(7), [d14]);
-  const weekTotal = week.reduce((a, d) => a + d.value, 0), prevTotal = d14.slice(0, 7).reduce((a, d) => a + d.value, 0);
-  const trend = prevTotal > 0 ? Math.round(((weekTotal - prevTotal) / prevTotal) * 100) : null;
-  // Balance at the end of each of the last 7 days, from the ledger's balance_after, carried forward.
-  const balSpark = useMemo(() => {
-    const es = [...(hist?.entries || [])].sort((a, b) => new Date(a.at) - new Date(b.at));
-    let last = es.length ? es[0].balance_after - (es[0].delta || 0) : 0;
-    return week.map((d) => { for (const e of es) if (day(new Date(e.at)) <= d.key) last = e.balance_after; return Math.max(0, last); });
-  }, [hist, week]);
-  const chart = range === 7 ? week : d30;
+  const active = (inst || []).filter((i) => ACTIVE.includes(i.status));
+  const running = active.filter((i) => i.status === "running");
+  const past = (inst || []).filter((i) => !ACTIVE.includes(i.status));
+  const rate = running.reduce((a, i) => a + Number(i.hourly_price || 0), 0);
+  const last = (inst || []).find((i) => Number(i.hourly_price) > 0);
+  const useRate = rate || Number(last?.hourly_price || 0);
+  const hours = credits != null && useRate > 0 ? Math.max(0, credits) / useRate : null;
+  const week = useMemo(() => usageDays(7, hist?.entries), [hist]);
+  const month = useMemo(() => usageDays(30, hist?.entries), [hist]);
+  const used = week.reduce((a, d) => a + d.total, 0), top = byGpu(week)[0];
+  const days = range === 7 ? week : month;
+  const loading = !inst && !error;
 
   return (
-    <div className="ch">
+    <div className="cg">
       <SEO title="GPU console — Productify" path="/compute" description="Your running GPU instances, credits and usage on Productify." />
+      <div className="cg-head"><h1>Overview</h1><span className="cg-tag">Closed beta</span></div>
+      {loading && <JugnuLoading>Jugnu is fetching your machines and credits…</JugnuLoading>}
+      {error && <div className="cg-card cg-alert" role="alert"><Jugnu mood="oops" /><div><b>Couldn't load your machines</b><p>This page lost its connection. That doesn't stop or change machines that are already running.</p></div><button type="button" className="cg-btn" onClick={retry}>Try again</button></div>}
+      {rate > 0 && hours != null && hours < 1 && <div className="cg-card cg-alert low" role="status"><Jugnu mood="zz" /><div><b>Jugnu's light is getting low</b><p>About {span(hours)} of credit left at this rate. Add credits to keep your machines running.</p></div><Link className="cg-btn dark" to="/credits">Add credits</Link></div>}
 
-      <section className="ch-hero ch-rise" style={{ "--i": 0 }}>
-        <div>
-          <span className="ch-eyebrow"><i aria-hidden="true" /> GPU console · closed beta</span>
-          <h1>{hello()}, {user?.name?.split(" ")[0] || "there"}</h1>
-          <p>{running.length
-            ? `${running.length} machine${running.length === 1 ? " is" : "s are"} running right now. Time and cost update live, by the second.`
-            : "Nothing is running. Pick a GPU, start it in a few clicks, and pay only for the seconds it runs."}</p>
-          <div className="ch-hero-actions">
-            <Link to="/rentals?available=1" className="ch-btn lime"><Plus size={17} /> New instance</Link>
-            <Link to="/credits#credit-packs" className="ch-btn white"><Wallet size={16} /> Add credits</Link>
+      <section className="cg-top" aria-label="Now">
+        <div className="cg-fuel">
+          <p>Credit balance</p>
+          {credits == null ? <Skeleton h={48} w={150} /> : <strong className="cg-n">{money(credits)}</strong>}
+          {hours != null && <div className="cg-blk" aria-hidden="true">{[...Array(24)].map((_, i) => <i key={i} className={hours > i * 4 ? "f" : ""} />)}</div>}
+          <div className="cg-fuel-row">
+            <span>{credits == null || loading ? "Checking…" : !inst ? "We can't see your machines right now." : rate > 0 && hours != null ? <>Lasts about <b>{span(hours)}</b> at this rate.<br />One block is 4 h.</> : hours ? <>About <b>{span(hours)}</b> on your last machine,<br />{shortGpu(last.gpu)}. One block is 4 h.</> : credits > 0 ? "Nothing is running now." : "Add credits to start a machine."}</span>
+            <Link className="cg-btn dark" to="/credits">Add credits</Link>
           </div>
         </div>
-        <div className="ch-hero-art"><GpuArt live={running.length > 0} /></div>
+        <div className="cg-rigs">
+          {loading ? <><div className="cg-card cg-ph"><Skeleton h={20} w="50%" /><Skeleton h={120} /></div><div className="cg-card cg-ph"><Skeleton h={20} w="50%" /><Skeleton h={120} /></div></> : <>
+            {active.slice(0, 4).map((i) => {
+              const boot = i.status === "starting" || i.status === "finding";
+              return (
+                <article key={i.id} className={`cg-rig ${gpuClass(i.gpu)} ${i.status === "running" ? "is-live" : boot ? "is-boot" : ""}`}>
+                  {boot && <span className="cg-ride"><Jugnu size={2} className="bob" /></span>}
+                  <GpuChip gpu={i.gpu} vram={i.vram} />
+                  <h2><Link to={`/instances/${i.id}`}>{i.template_name || "Container"}</Link></h2>
+                  <p>{shortGpu(i.gpu || i.rental_title) || "GPU"}</p><StatusDot status={i.status} />
+                  <dl><div><dt>Time</dt><dd>{boot ? "–" : clock(seconds(i))}</dd></div><div><dt>Cost</dt><dd>{boot ? "–" : `$${cost(i).toFixed(4)}`}</dd></div></dl>
+                  <div className="cg-acts"><Link className="cg-btn dark" to={`/instances/${i.id}`}>Open</Link><button type="button" className="cg-btn line" onClick={() => stop(i)}>Stop</button></div>
+                </article>
+              );
+            })}
+            {inst && active.length !== 2 && <Link className={active.length % 3 === 0 ? "cg-add wide" : "cg-add"} to="/rentals?available=1"><Plus size={18} aria-hidden="true" />{active.length ? "Start another machine" : inst.length ? "Start a machine" : "Start your first machine"}</Link>}
+          </>}
+        </div>
       </section>
 
-      <div className="ch-kpis">
-        <article className="ch-card ch-kpi ch-rise" style={{ "--i": 1 }}>
-          <div className="ch-kpi-top"><span className="ch-kpi-label"><span className="ch-kpi-ico"><Cpu size={16} /></span> Running now</span>{running.length > 0 && <span className="ch-pill run">Live</span>}</div>
-          <div className="ch-kpi-row">
-            <span className="ch-kpi-val">{inst ? <CountUp value={running.length} /> : <Skeleton h={34} w={60} />}</span>
-            {hoursLeft != null && <Gauge value={Math.min(hoursLeft, 24)} max={24} label={hoursLeft >= 24 ? "24 h+" : `${hoursLeft.toFixed(1)} h`} sub="credit left" />}
-          </div>
-          <small>{running.length ? `${money(perHour)} per hour together` : "No machine is running"}</small>
-        </article>
-        <article className="ch-card ch-kpi teal ch-rise" style={{ "--i": 2 }}>
-          <div className="ch-kpi-top"><span className="ch-kpi-label"><span className="ch-kpi-ico"><Wallet size={16} /></span> Credit balance</span></div>
-          <div className="ch-kpi-row">
-            <span className="ch-kpi-val">{credits == null ? <Skeleton h={34} w={120} /> : <CountUp value={credits} format={money} />}</span>
-            {hist && hist.entries?.length > 0 && <Sparkline data={balSpark} label="Balance over the last 7 days" />}
-          </div>
-          <small>1 credit = US$1 · GPU rentals and Gamezone</small>
-        </article>
-        <article className="ch-card ch-kpi sky ch-rise" style={{ "--i": 3 }}>
-          <div className="ch-kpi-top"><span className="ch-kpi-label"><span className="ch-kpi-ico"><Activity size={16} /></span> Used, last 7 days</span>
-            {trend != null && <span className={trend > 0 ? "ch-pill down" : "ch-pill up"}>{trend > 0 ? "+" : ""}{trend}% vs last week</span>}</div>
-          <div className="ch-kpi-row">
-            <span className="ch-kpi-val">{hist ? <CountUp value={weekTotal} format={money} /> : <Skeleton h={34} w={120} />}</span>
-            {hist && weekTotal > 0 && <Sparkline data={week.map((d) => d.value)} label="Credits used per day, last 7 days" />}
-          </div>
-          <small>From your credit history</small>
-        </article>
-      </div>
+      <section className="cg-card cg-kpis" aria-label="Key figures">
+        <div><p>Running now</p><strong className="cg-n">{inst ? running.length : "–"}</strong><small>{!inst ? NA : active.length > 4 ? "The first four are shown above" : running.length ? "Shown above, live" : "No machine is running"}</small></div>
+        <div><p>Cost an hour</p><strong className="cg-n">{inst ? money(rate) : "–"}</strong><small>{!inst ? NA : rate ? "All running machines" : "Nothing to pay now"}</small></div>
+        <div><p>Used in 7 days</p><strong className="cg-n">{hist ? money(used) : "–"}</strong><small>{!hist ? NA : used > 0 ? `Average ${money(used / 7)} a day` : "Charged when a machine stops"}</small></div>
+        <div><p>Most used this week</p>{top ? <strong className="cg-gpu"><i className={`cg-sw ${top.cls}`} />{top.name}</strong> : <strong className="cg-n">–</strong>}<small>{top ? `${money(top.value)} of ${money(used)}` : !hist ? NA : "Nothing used yet"}</small></div>
+      </section>
 
-      <div className="ch-grid">
-        <section className="ch-card ch-rise" style={{ "--i": 4 }} aria-labelledby="ch-use">
-          <div className="ch-card-head">
-            <div><h2 id="ch-use">Credits used</h2><p>{range === 7 ? "Per day, last 7 days" : "Per day, last 30 days"} · hover a day for its total</p></div>
-            <div className="ch-seg" role="group" aria-label="Range">
-              {[7, 30].map((n) => <button key={n} type="button" aria-pressed={range === n} onClick={() => setRange(n)}>{n} days</button>)}
-            </div>
-          </div>
-          {!hist ? <Skeleton h={220} /> : <AreaChart key={range} data={chart} format={money} empty={`No credits used in the last ${range} days.`} />}
+      <div className="cg-two">
+        <section className="cg-card" aria-labelledby="cg-use">
+          <div className="cg-ch"><h2 id="cg-use">Credits used per day</h2><span className="cg-seg" role="group" aria-label="Range">{[7, 30].map((n) => <button key={n} type="button" aria-pressed={range === n} onClick={() => setRange(n)}>{n} days</button>)}</span></div>
+          {histErr ? <JugnuMessage kind="error" title="Usage is unavailable" action={<button type="button" className="cg-btn" onClick={loadHist}>Try again</button>}>The connection dropped. Your credit history is safe.</JugnuMessage>
+            : !hist ? <div className="cg-pad"><Skeleton h={230} /></div>
+              : days.some((d) => d.total > 0) ? <GpuBars key={range} days={days} awake={running.length > 0} />
+                : <div className="cg-none"><Jugnu mood={running.length ? "up" : "zz"} size={4} /><b>No credits used in the last {range} days</b><p>A machine's cost shows up here on the day it stops.</p></div>}
         </section>
-
-        <section className="ch-card ch-rise" style={{ "--i": 5 }} aria-labelledby="ch-running">
-          <div className="ch-card-head"><div><h2 id="ch-running">Running</h2><p>Live time and cost, by the second</p></div><Link to="/instances" className="ch-link">All instances <ArrowRight size={14} /></Link></div>
-          {!inst ? <><Skeleton h={88} /><span style={{ display: "block", height: 10 }} /><Skeleton h={88} /></> : !running.length ? (
-            <div className="ch-empty">
-              <Zap size={28} className="ch-empty-ico" aria-hidden="true" />
-              <b>Nothing running</b>
-              <p>{again ? `Your last machine was ${again.gpu || again.rental_title}.` : "Start a GPU and it shows up here with its live cost."}</p>
-              <div className="ch-hero-actions" style={{ marginTop: 4 }}>
-                <Link to="/rentals?available=1" className="ch-btn lime"><Plus size={16} /> Start a machine</Link>
-                {again && <Link to={`/rentals/reserve/${again.rental_id}`} className="ch-btn white"><RotateCcw size={15} /> Launch again</Link>}
-              </div>
-            </div>
-          ) : (
-            <div className="ch-run">
-              {running.map((i) => (
-                <Link key={i.id} to={`/instances/${i.id}`} className="ch-run-card">
-                  <div>
-                    <div className="ch-run-title"><span className="ch-run-ico"><TemplateIcon id={i.template_id} size={17} /></span>{i.template_name || "Container"}<span className="ch-pill run">Running</span></div>
-                    <div className="ch-run-meta">{i.gpu || i.rental_title}</div>
-                    <dl className="ch-run-stats">
-                      <div><dt>Time</dt><dd>{runtime((i.live_runtime_seconds || 0) + live(i))}</dd></div>
-                      <div><dt>Cost so far</dt><dd>{money(cost(i))}</dd></div>
-                      <div><dt>Price</dt><dd>{money(i.hourly_price)}/h</dd></div>
-                    </dl>
-                  </div>
-                  <span className="ch-link ch-run-open">Open workspace <ArrowRight size={14} /></span>
-                </Link>
-              ))}
-            </div>
-          )}
+        <section className="cg-card" aria-labelledby="cg-act">
+          <div className="cg-ch"><h2 id="cg-act">Credit activity</h2><Link className="cg-btn sm" to="/usage">See all</Link></div>
+          {!hist ? <div className="cg-pad">{histErr ? <p>Not available right now.</p> : <Skeleton h={200} />}</div> : !hist.entries.length ? <p className="cg-pad">Top-ups and charges are listed here.</p> : (
+            <ul className="cg-feed">{hist.entries.slice(0, 5).map((e) => { const Ic = ICON[e.kind] || Wallet; return (
+              <li key={e.id}><span className={e.delta > 0 ? "ic plus" : "ic"}><Ic size={16} aria-hidden="true" /></span><div><b>{e.label}</b><small>{ago(e.at)}</small></div><span className="cg-n">{e.delta > 0 ? "+" : "−"}{money(Math.abs(e.delta))}</span></li>); })}</ul>)}
         </section>
       </div>
 
-      <div className="ch-grid">
-        <section className="ch-card ch-rise" style={{ "--i": 6 }} aria-labelledby="ch-recent">
-          <div className="ch-card-head"><div><h2 id="ch-recent">Recent instances</h2><p>Newest first</p></div><Link to="/usage" className="ch-link">Usage by instance <ArrowRight size={14} /></Link></div>
-          {!inst ? <Skeleton h={160} /> : !inst.length ? <p className="cv-empty">You haven't started an instance yet.</p> : (
-            <ul className="ch-list">
-              {inst.slice(0, 6).map((i) => (
-                <li key={i.id}>
-                  <span className="ch-list-ico"><TemplateIcon id={i.template_id} size={16} /></span>
-                  <Link to={`/instances/${i.id}`}><b>{i.template_name || "Container"}</b><small>{i.gpu || i.rental_title} · {shortDate(i.created_at)} · {runtime((i.live_runtime_seconds || 0) + live(i))}</small></Link>
-                  <span className={`ch-pill ${PILL[i.status] || "off"}`}>{i.status === "terminated" ? "ended" : i.status}</span>
-                  <span className="ch-amt">{money(cost(i))}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="ch-rise" style={{ "--i": 7 }} aria-label="Quick actions">
-          <div className="ch-quick ch-quick-col">
-            <Link to="/rentals?available=1"><span><Server size={18} /></span><b>Browse machines</b><small>Live GPUs, specs and hourly prices</small></Link>
-            <Link to="/credits#credit-packs"><span><Wallet size={18} /></span><b>Add credits</b><small>One balance for every Productify service</small></Link>
-            <Link to="/faq"><span><BookOpen size={18} /></span><b>Help and FAQ</b><small>How billing, containers and the terminal work</small></Link>
-          </div>
-        </section>
-      </div>
+      {(loading || past.length > 0) && (
+        <section className="cg-card" aria-labelledby="cg-rec">
+          <div className="cg-ch"><h2 id="cg-rec">Recent instances</h2><Link className="cg-btn sm" to="/instances">See all</Link></div>
+          {loading ? <div className="cg-pad"><Skeleton h={120} /></div> : <InstanceTable rows={past.slice(0, 3)} seconds={seconds} cost={cost} />}
+        </section>)}
     </div>
   );
 }

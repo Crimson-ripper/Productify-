@@ -1,0 +1,42 @@
+/* Jugnu the pixel firefly and the GPU chips (2026-12-26). Loaded with their components, so any page can use them. */
+.jug{display:block;flex:none;shape-rendering:crispEdges}
+.jf{opacity:0}.jf.idle,.jf.still,.jf.oops{opacity:1}
+.jf.idle{animation:jIdle 2.6s step-end infinite}.jf.blink{animation:jBlink 2.6s step-end infinite}.jf.glow{animation:jGlow 2.6s step-end infinite}
+@keyframes jIdle{0%{opacity:1}40%{opacity:0}50%{opacity:1}70%{opacity:0}90%{opacity:1}}
+@keyframes jBlink{0%{opacity:0}40%{opacity:1}50%{opacity:0}}
+@keyframes jGlow{0%{opacity:0}70%{opacity:1}90%{opacity:0}}
+.jf.oops{animation:jOops 1.6s step-end infinite}.jf.dim{animation:jDim 1.6s step-end infinite}
+@keyframes jOops{0%{opacity:1}60%{opacity:0}75%{opacity:1}}@keyframes jDim{0%{opacity:0}60%{opacity:1}75%{opacity:0}}
+.jscene{display:block;width:min(100%,480px);height:auto;border-radius:14px;background:#1b2d13;shape-rendering:crispEdges}
+.jscene .bob,.jug.bob{animation:jBob 1.6s steps(3) infinite alternate}@keyframes jBob{to{transform:translateY(-3px)}}
+.jscene .z{opacity:0;animation:jZ 3s steps(8) infinite}.jscene .z+.z{animation-delay:1.5s}@keyframes jZ{0%{opacity:0;transform:none}25%{opacity:1}100%{opacity:0;transform:translate(6px,-10px)}}
+.jscene .spark{animation:jSpark .9s step-end infinite}.jscene .spark.late{animation-delay:.45s}@keyframes jSpark{50%{opacity:0}}
+.jscene .seek{animation:jSeek 6s steps(40) infinite}@keyframes jSeek{0%,100%{transform:translateX(-32px)}50%{transform:translateX(32px)}}
+.jscene .star{animation:jCell 3s steps(3) infinite}.jscene .star.late{animation-delay:1.4s}
+.jscene .cel{fill:var(--g,#c8f04c);animation:jCell 1.2s steps(3) infinite}@keyframes jCell{50%{opacity:.35}}
+.jmsg{display:grid;justify-items:center;gap:6px;text-align:center;padding:28px 20px 34px}
+.jmsg .jscene{margin-bottom:14px}
+.jmsg :is(h1,h2,h3){margin:0!important;font:600 18px/1.3 'Geist',system-ui,sans-serif!important;letter-spacing:-.01em!important;text-transform:none!important}
+.jmsg h1{font-size:26px!important}
+.jmsg p{margin:0;max-width:52ch;color:#56614b;font-size:14.5px;line-height:1.5}
+.jmsg-act{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:12px}
+.jlane-wait{height:0}.jsr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.jlane{background:#1b2d13;color:#f3f7ec;border-radius:14px;padding:14px 20px 16px;display:grid;gap:10px;font-size:14px}
+.jtrk{position:relative;height:58px}
+.jtrk::before,.jtrk::after{content:"";position:absolute;inset:auto 0 0;height:8px;background:repeating-linear-gradient(90deg,#34502a 0 8px,transparent 8px 16px)}
+.jtrk::after{background:repeating-linear-gradient(90deg,#c8f04c 0 8px,transparent 8px 16px);animation:jLit 5s linear infinite}
+.jfly{position:absolute;left:0;top:0;width:calc(100% - 48px);animation:jFly 5s linear infinite}.jfly .jug{animation:jTurn 5s step-end infinite}
+@keyframes jFly{0%,100%{transform:none}50%{transform:translateX(100%)}}
+@keyframes jTurn{0%{transform:scaleX(-1)}50%{transform:none}}
+@keyframes jLit{0%,100%{clip-path:inset(0 100% 0 0)}50%{clip-path:inset(0)}}
+/* notifications */
+[data-sonner-toast] [data-icon]:has(.jug){width:32px!important;height:28px!important;margin-right:8px!important}
+
+/* one colour per GPU model; --gd is the darker version for marks on white */
+.g5090{--g:#ff7d5c}.g4090{--g:#c8f04c}.g4080{--g:#ff8ec6}.g3090{--g:#a893ff}.g4070{--g:#58c4ff}.g4060{--g:#ffc648}.g3060{--g:#3ddcb6}.g-other{--g:#b3c2a2}.g-play{--g:#4d5f41}.g-orig{--g:#ffab7a}
+:is(.g5090,.g4090,.g4080,.g3090,.g4070,.g4060,.g3060,.g-other,.g-play,.g-orig){--gd:color-mix(in srgb,var(--g) 74%,#14210e);--gs:color-mix(in srgb,var(--g) 34%,#fff)}
+.die{display:block;width:44px;height:auto;flex:none}
+.die .b{fill:color-mix(in srgb,var(--g) 12%,#f6f9ef);stroke:var(--gd);stroke-width:1.5}.die .p{stroke:var(--gd);stroke-width:2;opacity:.55}.die .o{fill:rgba(20,33,14,.1)}.die .l{fill:var(--gd)}
+.is-live .die .l:nth-child(3n){animation:jCell 1.6s infinite}.is-live .die .l:nth-child(4n+1){animation:jCell 2.3s .4s infinite}.is-live .die .l:nth-child(7n){animation:jCell 1.1s .7s infinite}
+.is-boot .die .l{animation:jCell .7s infinite}
+@media(prefers-reduced-motion:reduce){.jug,.jug *,.jscene *,.jtrk::after,.jfly,.jfly .jug,.die *{animation:none!important}}

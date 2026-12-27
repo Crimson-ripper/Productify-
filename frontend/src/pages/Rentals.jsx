@@ -12,6 +12,7 @@ import CreditBalance from "@/components/CreditBalance";
 import LaunchPanel from "@/components/LaunchPanel";
 import { useAuth } from "@/contexts/AuthContext";
 import { GPU_RENTALS_ENABLED } from "@/lib/features";
+import { JugnuLoading, JugnuMessage } from "@/components/console/Jugnu";
 import RentalsComingSoon from "@/pages/RentalsComingSoon";
 
 const REFRESH_MS = 30_000;
@@ -40,6 +41,7 @@ function RentalsLive() {
   const place = sp.get("loc") || "";
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [updated, setUpdated] = useState(null);
   const [localQ, setLocalQ] = useState(q);
   const timer = useRef(null);
@@ -51,8 +53,8 @@ function RentalsLive() {
     if (!quiet) setLoading(true);
     const apiSort = sort === "available" ? "recent" : sort;
     return api.get(`/rentals?q=${encodeURIComponent(q)}&sort=${apiSort}`)
-      .then((r) => { setRows(r.data); setUpdated(new Date()); })
-      .catch(() => { if (!quiet) setRows([]); })
+      .then((r) => { setRows(r.data); setUpdated(new Date()); setFailed(false); })
+      .catch(() => { if (!quiet) { setRows([]); setFailed(true); } })
       .finally(() => { if (!quiet) setLoading(false); });
   }, [q, sort]);
 
@@ -101,11 +103,12 @@ function RentalsLive() {
         <h1>Rent a GPU by the hour</h1>
         <p aria-live="polite">
           {loading ? "Checking which machines are available…"
+            : failed ? "The machine list isn't available right now."
             : availableCount > 0
               ? <><b className="rx-live-count">{availableCount} GPU{availableCount === 1 ? "" : "s"} available now</b> · {rows.length} listed</>
               : `No GPUs are available right now · ${rows.length} listed. This page updates by itself.`}
         </p>
-        {!loading && availableCount === 0 && <NotifyButton rentalId="any" label="Email me when any GPU is free" />}
+        {!loading && !failed && availableCount === 0 && <NotifyButton rentalId="any" label="Email me when any GPU is free" />}
         <CreditBalance />
       </section>
 
@@ -153,12 +156,12 @@ function RentalsLive() {
 
       <section className="rental-section">
         {loading ? (
-          <div className="loading-block">Loading machines…</div>
+          <JugnuLoading>Jugnu is looking for machines…</JugnuLoading>
         ) : shown.length === 0 ? (
-          <div className="empty-block">
-            {filtered && rows.length > 0
-              ? <>No machines match those filters right now. <button type="button" className="rx-link" onClick={() => setSp(new URLSearchParams(), { replace: true })}>Clear filters</button></>
-              : "No machines match that search."}
+          <div className="cg-card">
+            {failed ? <JugnuMessage kind="error" title="Couldn't load the machines" action={<button type="button" className="cg-btn" onClick={() => load(false)}>Try again</button>}>This page lost its connection. Machines that are already running aren't affected.</JugnuMessage>
+              : (filtered && rows.length > 0) || q ? <JugnuMessage kind="search" title="No machine matches" action={<button type="button" className="cg-btn" onClick={() => { setLocalQ(""); setSp(new URLSearchParams(), { replace: true }); }}>Clear filters</button>}>Jugnu can't find one like that right now. Try another GPU, or show all machines.</JugnuMessage>
+                : <JugnuMessage kind="sleep" title="No machines are listed right now">Jugnu is asleep for now. New machines appear here as soon as they pass our checks.</JugnuMessage>}
           </div>
         ) : (
           <div className="rental-grid">

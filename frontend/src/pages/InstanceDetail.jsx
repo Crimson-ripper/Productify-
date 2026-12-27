@@ -5,7 +5,7 @@ import {
   Copy,
   ExternalLink,
   Play,
-  RotateCcw,
+  Square,
   Check,
   Activity,
   Terminal,
@@ -23,7 +23,9 @@ import {
 } from "lucide-react";
 import { api, money, getErrorMessage } from "@/lib/api";
 import SEO from "@/components/SEO";
-import TemplateIcon from "@/components/TemplateIcon";
+import GpuChip from "@/components/console/GpuChip";
+import { JugnuLoading, JugnuMessage } from "@/components/console/Jugnu";
+import { gpuClass, shortGpu } from "@/lib/gpu";
 import { toast } from "sonner";
 
 const NEEDS_TORCH = `try:
@@ -87,6 +89,7 @@ export default function InstanceDetail() {
 
   const [instance, setInstance] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);     // the server could not be reached (not "no such instance")
   const [activeTab, setActiveTab] = useState("terminal"); // "terminal" | "workspace" | "specs"
   const [copiedField, setCopiedField] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
@@ -115,18 +118,17 @@ export default function InstanceDetail() {
   const fetchInstance = useCallback(async (isPoll = false) => {
     try {
       const res = await api.get(`/instances/${id}`);
-      setInstance(res.data);
+      setInstance(res.data); setFailed(false);
       setRuntimeSeconds(res.data.live_runtime_seconds || 0);
     } catch (err) {
-      if (!isPoll) {
-        toast.error(getErrorMessage(err, "Failed to load instance details"));
-      }
+      if (!isPoll) setFailed(!err?.response || err.response.status >= 500);
     } finally {
       if (!isPoll) setLoading(false);
     }
   }, [id]);
 
   useEffect(() => {
+    setInstance(null); setLoading(true);   // another instance: never show the previous one meanwhile
     fetchInstance(false);
     const interval = setInterval(() => {
       fetchInstance(true);
@@ -152,17 +154,17 @@ export default function InstanceDetail() {
 
   const handleAction = async (action) => {
     if (action === "terminate") {
-      const confirmed = window.confirm("Are you sure you want to terminate this instance? Compute will stop and all scratch data will be removed.");
+      const confirmed = window.confirm("Stop this machine? Billing stops, and the container and its files are deleted.");
       if (!confirmed) return;
     }
 
     setActionBusy(true);
     try {
       await api.post(`/instances/${id}/action`, { action });
-      toast.success(`Instance ${action === "terminate" ? "terminated" : action === "pause" ? "paused" : "resumed"} successfully`);
+      toast.success(action === "terminate" ? "Machine stopped" : "Machine running again");
       await fetchInstance(false);
     } catch (err) {
-      toast.error(getErrorMessage(err, `Failed to ${action} instance`));
+      toast.error(getErrorMessage(err, `Couldn't ${action === "terminate" ? "stop" : action} the machine`));
     } finally {
       setActionBusy(false);
     }
@@ -295,26 +297,26 @@ export default function InstanceDetail() {
 
   if (loading) {
     return (
-      <div className="loading-screen">
-        <span />
-        <p>Connecting to GPU instance container...</p>
-      </div>
+      <div className="cg"><JugnuLoading>Jugnu is finding your machine…</JugnuLoading></div>
     );
   }
 
   if (!instance) {
     return (
-      <div className="empty-block" style={{ padding: "80px 20px", textAlign: "center" }}>
-        <h2>Instance not found</h2>
-        <p>Either this instance doesn't exist, or it belongs to a different account. If you started it, make sure you're signed in with that account (each window shares one sign-in).</p>
-        <Link to="/rentals" className="primary-button" style={{ marginTop: "14px", display: "inline-flex" }}>
-          Browse GPU Nodes
-        </Link>
-      </div>
+      <div className="cg"><section className="cg-card">
+        {failed
+          ? <JugnuMessage as="h1" kind="error" title="Couldn't load this instance" action={<button type="button" className="cg-btn" onClick={() => { setLoading(true); fetchInstance(false); }}>Try again</button>}>This page lost its connection. That doesn't stop or change a machine that is already running.</JugnuMessage>
+          : <JugnuMessage as="h1" kind="lost" title="Instance not found" action={<Link to="/instances" className="cg-btn go">My instances</Link>}>Either this instance doesn't exist, or it belongs to a different account. If you started it, make sure you're signed in with that account.</JugnuMessage>}
+      </section></div>
     );
   }
 
-  const currentCost = (runtimeSeconds / 3600.0) * Number(instance.hourly_price || 0.60);
+  const currentCost = (runtimeSeconds / 3600.0) * Number(instance.hourly_price || 0);
+  const booting = instance.status === "finding" || instance.status === "starting", ended = instance.status === "terminated";
+  // Only what the machine or its listing reported; nothing is filled in when a value is missing (2026-12-26).
+  const sp = instance.specs || {};
+  const specs = [["GPU", shortGpu(instance.gpu)], ["GPU memory", instance.vram], ["CPU", sp.cpu_model], [sp.cpu_model ? "CPU cores" : "CPU", sp.cpu], ["Memory (RAM)", sp.ram], ["Machine disk", sp.disk || sp.storage], ["Operating system", sp.os], ["Internet, down / up", sp.internet], ["Your disk", instance.disk_size_gb && `${instance.disk_size_gb} GB`], ["Location", instance.location]]
+    .filter(([, v]) => v && typeof v !== "object");
   const statusColor = instance.status === "running" ? "var(--ok)" : instance.status === "paused" ? "#a56b1a" : "var(--muted)";
 
   return (
@@ -348,8 +350,8 @@ export default function InstanceDetail() {
 
         {/* Top Control Header */}
         <div
+          className={`ixb ${gpuClass(instance.gpu)} ${instance.status === "running" ? "is-live" : booting ? "is-boot" : ""}`}
           style={{
-            background: "var(--ix-card)",
             border: "0",
             borderRadius: 0,
             padding: "24px 28px",
@@ -362,20 +364,7 @@ export default function InstanceDetail() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-            <div
-              style={{
-                width: "48px",
-                height: "48px",
-                borderRadius: 0,
-                background: "var(--ix-card2)",
-                display: "grid",
-                placeItems: "center",
-                color: "var(--ix-fg)",
-                fontSize: "1.4rem",
-              }}
-            >
-              <TemplateIcon id={instance.template_id} size={22} />
-            </div>
+            <GpuChip gpu={instance.gpu} vram={instance.vram} />
             <div>
               <div className="ixd-title" style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <h1 style={{ margin: 0, fontSize: "1.5rem", fontWeight: 800, fontFamily: "var(--font-heading, sans-serif)", letterSpacing: "-0.03em" }}>
@@ -405,10 +394,10 @@ export default function InstanceDetail() {
                       boxShadow: instance.status === "running" ? `0 0 8px ${statusColor}` : "none",
                     }}
                   />
-                  {instance.status.toUpperCase()}
+                  {{ running: "Running", paused: "Paused", starting: "Starting", finding: "Finding a machine", terminated: "Ended" }[instance.status] || instance.status}
                 </span>
 
-                {instance.status === "terminated" ? null : instance.tunnel_connected ? (
+                {ended || booting ? null : instance.tunnel_connected ? (
                   <span
                     style={{
                       display: "inline-flex",
@@ -450,7 +439,7 @@ export default function InstanceDetail() {
                 )}
               </div>
               <p style={{ margin: "4px 0 0", fontSize: "0.85rem", color: "var(--ix-fg2)" }}>
-                Node: <b>{instance.rental_title}</b> ({instance.gpu}, {instance.vram}) · Host: {instance.seller_name} · {instance.location}
+                {[shortGpu(instance.gpu), instance.vram, instance.rental_title, instance.seller_name && `Host: ${instance.seller_name}`, instance.location].filter(Boolean).join(" · ")}
               </p>
             </div>
           </div>
@@ -459,12 +448,6 @@ export default function InstanceDetail() {
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
             {instance.status === "terminated" && instance.kind === "partner" && !instance.started_at && (
               <p className="ix-starting" role="status">This order didn't start{instance.end_reason ? `: ${instance.end_reason}` : ""}. You haven't been charged. <Link to="/rentals">Order again</Link></p>
-            )}
-            {instance.status === "finding" && (
-              <p className="ix-starting" role="status">Finding a machine at or under {money(instance.max_price)}/h… this page updates by itself. You see the exact price once it's ready, and billing starts only then. If nothing starts within 10 minutes the order is cancelled and you aren't charged.</p>
-            )}
-            {instance.status === "starting" && (
-              <p className="ix-starting" role="status">Starting your machine… this usually takes 2–5 minutes and this page updates by itself. Billing starts only when it's ready; if it doesn't start within 10 minutes it's cancelled and you aren't charged.</p>
             )}
             {instance.status === "paused" ? (
               <button
@@ -497,31 +480,31 @@ export default function InstanceDetail() {
                   cursor: "pointer",
                 }}
               >
-                <RotateCcw size={14} /> Terminate
+                <Square size={12} fill="currentColor" /> Stop machine
               </button>
             )}
           </div>
         </div>
 
         {/* Real-time Metering Cards Grid */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px", marginBottom: "24px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "16px", marginBottom: "24px" }}>
           {/* Runtime Clock */}
           <div style={{ background: "var(--ix-card)", padding: "20px", borderRadius: 0, border: "0" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--ix-fg2)", fontSize: "0.8rem", textTransform: "uppercase", letterSpacing: "0.06em", fontFamily: "var(--font-mono, monospace)" }}>
-              <Clock size={15} /> Active Runtime
+              <Clock size={15} /> Time
             </div>
             <div style={{ fontSize: "1.8rem", fontWeight: 800, fontFamily: "var(--font-mono, monospace)", color: "var(--ix-fg)", margin: "8px 0 2px" }}>
               {formatRuntime(runtimeSeconds)}
             </div>
             <span style={{ fontSize: "0.75rem", color: "var(--ix-fg2)" }}>
-              Started at {new Date(instance.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              {booting || !instance.started_at ? "Ordered" : "Started"} at {new Date(instance.started_at || instance.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
             </span>
           </div>
 
           {/* Accrued Cost Ticker */}
           <div style={{ background: "var(--ix-card)", padding: "20px", borderRadius: 0, border: "0" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--ix-ok)", fontSize: "0.8rem", textTransform: "uppercase", letterSpacing: "0.06em", fontFamily: "var(--font-mono, monospace)" }}>
-              <Activity size={15} /> Current Accrued Cost
+              <Activity size={15} /> Cost so far
             </div>
             <div style={{ fontSize: "1.8rem", fontWeight: 800, fontFamily: "var(--font-mono, monospace)", color: "var(--ix-ok)", margin: "8px 0 2px" }}>
               ${currentCost.toFixed(4)}
@@ -537,12 +520,12 @@ export default function InstanceDetail() {
               <Gauge size={15} /> GPU
             </div>
             <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--ix-fg)", margin: "10px 0 4px" }}>
-              {instance.gpu}{instance.vram ? ` · ${instance.vram}` : ""}
+              {shortGpu(instance.gpu) || "Not chosen yet"}{instance.vram ? ` · ${instance.vram}` : ""}
             </div>
             <span style={{ fontSize: "0.75rem", color: "var(--ix-fg2)" }}>
               {instance.telemetry
                 ? `Utilisation ${instance.telemetry.gpu_utilization_pct}% · VRAM ${instance.telemetry.vram_used_gb} GB used`
-                : "Live GPU usage isn't reported yet. Run nvidia-smi in the terminal to check."}
+                : ended || booting ? "" : "Live GPU usage isn't reported yet. Run nvidia-smi in the terminal to check."}
             </span>
           </div>
 
@@ -551,8 +534,8 @@ export default function InstanceDetail() {
             <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--ix-fg2)", fontSize: "0.8rem", textTransform: "uppercase", letterSpacing: "0.06em", fontFamily: "var(--font-mono, monospace)" }}>
               <Server size={15} /> Machine connection
             </div>
-            <div style={{ fontSize: "1.1rem", fontWeight: 700, color: instance.status === "terminated" ? "var(--ix-fg2)" : instance.tunnel_connected ? "var(--ok)" : "var(--danger)", margin: "10px 0 4px" }}>
-              {instance.status === "terminated" ? "Ended" : instance.tunnel_connected ? "Connected" : "Machine offline"}
+            <div style={{ fontSize: "1.1rem", fontWeight: 700, color: ended || booting ? "var(--ix-fg2)" : instance.tunnel_connected ? "var(--ok)" : "var(--danger)", margin: "10px 0 4px" }}>
+              {ended ? "Ended" : booting ? "Starting" : instance.tunnel_connected ? "Connected" : "Machine offline"}
             </div>
             <span style={{ fontSize: "0.75rem", color: "var(--ix-fg2)" }}>
               Disk: {instance.disk_size_gb} GB
@@ -560,8 +543,22 @@ export default function InstanceDetail() {
           </div>
         </div>
 
+        {booting && (
+          <section className={`cg-card ${gpuClass(instance.gpu)}`} style={{ marginBottom: 24 }} role="status">
+            <JugnuMessage kind="boot" title={instance.status === "finding" ? "Jugnu is finding your machine" : "Jugnu is waking your machine"}>
+              {instance.status === "finding"
+                ? <>Looking for a machine at or under {money(instance.max_price)} an hour. You see the exact price once it's ready.</>
+                : "This usually takes 2 to 5 minutes."} This page updates by itself. Billing starts only when it's ready. If nothing starts within 10 minutes, it's cancelled and you aren't charged.
+            </JugnuMessage>
+          </section>)}
+        {ended && (
+          <section className="cg-card" style={{ marginBottom: 24 }}>
+            <JugnuMessage kind="sleep" title={instance.started_at ? "This machine has ended" : "This machine never started"} action={<Link to="/rentals" className="cg-btn go">Find another machine</Link>}>{instance.started_at ? "Its container and files were deleted. Its time and final cost stay here." : "You haven't been charged."}</JugnuMessage>
+          </section>)}
+
         {/* Quick Connection Bar */}
-        <div
+        {!booting && !ended && <div
+          className="ix-panel"
           style={{
             background: "var(--term-bg2, #181a1b)",
             color: "#f3f4f6",
@@ -589,7 +586,7 @@ export default function InstanceDetail() {
           </div>
 
           {instance.status === "running" && instance.jupyter_url && (
-            <a href={instance.jupyter_url} target="_blank" rel="noopener noreferrer" className="primary-button" style={{ color: "#0a0a0b" }} title="It can take a minute to finish starting after the machine is ready. This private link includes your access token, so don't share it. The connection isn't encrypted yet.">
+            <a href={instance.jupyter_url} target="_blank" rel="noopener noreferrer" className="primary-button ix-cta" style={{ color: "#0a0a0b" }} title="It can take a minute to finish starting after the machine is ready. This private link includes your access token, so don't share it. The connection isn't encrypted yet.">
               <ExternalLink size={15} /> Open JupyterLab
             </a>
           )}
@@ -597,7 +594,7 @@ export default function InstanceDetail() {
             <button
               type="button"
               onClick={() => setActiveTab("terminal")}
-              className="primary-button"
+              className="primary-button ix-cta"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -613,10 +610,11 @@ export default function InstanceDetail() {
               <ExternalLink size={15} /> Open browser terminal
             </button>
           </div>}
-        </div>
+        </div>}
 
         {/* Security, Isolation & Ephemeral Wipe Shield */}
         <div
+          className="ix-panel"
           style={{
             background: "var(--ix-ok-bg)",
             border: "0",
@@ -644,18 +642,18 @@ export default function InstanceDetail() {
 
           <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.76rem", color: "var(--ix-ok)", fontFamily: "var(--font-mono, monospace)" }}>
             <span style={{ background: "var(--ix-ok-bg)", padding: "4px 8px", borderRadius: 0, border: "0", fontWeight: 600 }}>
-              {instance.status === "terminated" ? "MACHINE: RELEASED" : instance.tunnel_connected ? "MACHINE: ONLINE" : "MACHINE: OFFLINE"}
+              {ended ? "Machine released" : booting ? "Machine starting" : instance.tunnel_connected ? "Machine online" : "Machine offline"}
             </span>
             {instance.host_meta?.docker_available && (
               <span style={{ background: "var(--ix-ok-bg)", padding: "4px 8px", borderRadius: 0, border: "0", fontWeight: 600 }}>
-                DOCKER: {instance.host_meta?.docker_gpu_support ? "GPU_PASSTHROUGH" : "ISOLATED"}
+                {instance.host_meta?.docker_gpu_support ? "GPU passed through" : "Docker container"}
               </span>
             )}
           </div>
         </div>
 
         {/* Tabbed Interactive Console Area */}
-        <div style={{ background: "var(--ix-card)", borderRadius: 0, border: "0", overflow: "hidden" }}>
+        {!booting && !ended && <div style={{ background: "var(--ix-card)", borderRadius: 0, border: "0", overflow: "hidden" }}>
           {/* Tab Selector */}
           <div className="ixd-tabs" style={{ display: "flex", borderBottom: "2px solid var(--ix-bk)", background: "var(--ix-card2)" }}>
             <button
@@ -715,7 +713,7 @@ export default function InstanceDetail() {
                 gap: "8px",
               }}
             >
-              <Cpu size={16} /> Node Hardware & Configuration
+              <Cpu size={16} /> Hardware
             </button>
           </div>
 
@@ -869,7 +867,7 @@ export default function InstanceDetail() {
                   disabled={termExecuting || !termInput.trim() || instance.status !== "running"}
                   style={{
                     background: termExecuting || !termInput.trim() || instance.status !== "running" ? "#232b38" : "var(--lime, #c8f04c)",
-                    color: termExecuting || !termInput.trim() || instance.status !== "running" ? "var(--muted)" : "#101112",
+                    color: termExecuting || !termInput.trim() || instance.status !== "running" ? "#a9b3c0" : "#101112",
                     border: "none",
                     borderRadius: 0,
                     padding: "6px 12px",
@@ -984,7 +982,7 @@ export default function InstanceDetail() {
                           fontSize: "0.82rem",
                           fontWeight: selectedPreset === preset.id ? 700 : 500,
                           background: selectedPreset === preset.id ? "var(--lime)" : "#26282b",
-                          color: selectedPreset === preset.id ? "#0a0a0b" : "var(--ix-fg)",
+                          color: selectedPreset === preset.id ? "#0a0a0b" : "#f2f2ee",
                           border: "0",
                           cursor: "pointer",
                           display: "inline-flex",
@@ -1051,7 +1049,7 @@ export default function InstanceDetail() {
                         disabled={codeExecuting || !pythonCode.trim() || instance.status !== "running"}
                         style={{
                           background: codeExecuting || !pythonCode.trim() || instance.status !== "running" ? "#4a4a45" : "var(--lime, #c8f04c)",
-                          color: codeExecuting || !pythonCode.trim() || instance.status !== "running" ? "var(--muted)" : "#101112",
+                          color: codeExecuting || !pythonCode.trim() || instance.status !== "running" ? "#a9b3c0" : "#101112",
                           border: "none",
                           padding: "8px 18px",
                           borderRadius: 0,
@@ -1148,35 +1146,12 @@ export default function InstanceDetail() {
           {/* TAB 3: Node Hardware Details */}
           {activeTab === "specs" && (
             <div style={{ padding: "28px" }}>
-              <h3 style={{ margin: "0 0 16px", fontSize: "1.1rem" }}>Node Hardware Specs</h3>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
-                <div style={{ padding: "16px", borderRadius: 0, background: "var(--ix-card2)", border: "0" }}>
-                  <span style={{ fontSize: "0.75rem", color: "var(--ix-fg2)", textTransform: "uppercase" }}>GPU Acceleration</span>
-                  <div style={{ fontSize: "1rem", fontWeight: 700, margin: "4px 0" }}>{instance.gpu} ({instance.vram})</div>
-                  <span style={{ fontSize: "0.78rem", color: "var(--ix-fg2)" }}>PCIe 4.0 x16 · 16,384 CUDA Cores</span>
-                </div>
-
-                <div style={{ padding: "16px", borderRadius: 0, background: "var(--ix-card2)", border: "0" }}>
-                  <span style={{ fontSize: "0.75rem", color: "var(--ix-fg2)", textTransform: "uppercase" }}>Host CPU</span>
-                  <div style={{ fontSize: "1rem", fontWeight: 700, margin: "4px 0" }}>{instance.specs?.cpu || "AMD Ryzen 9 7950X / EPYC"}</div>
-                  <span style={{ fontSize: "0.78rem", color: "var(--ix-fg2)" }}>Dedicated compute threads</span>
-                </div>
-
-                <div style={{ padding: "16px", borderRadius: 0, background: "var(--ix-card2)", border: "0" }}>
-                  <span style={{ fontSize: "0.75rem", color: "var(--ix-fg2)", textTransform: "uppercase" }}>System RAM</span>
-                  <div style={{ fontSize: "1rem", fontWeight: 700, margin: "4px 0" }}>{instance.specs?.ram || "128 GB DDR5 ECC"}</div>
-                  <span style={{ fontSize: "0.78rem", color: "var(--ix-fg2)" }}>High-speed memory bandwidth</span>
-                </div>
-
-                <div style={{ padding: "16px", borderRadius: 0, background: "var(--ix-card2)", border: "0" }}>
-                  <span style={{ fontSize: "0.75rem", color: "var(--ix-fg2)", textTransform: "uppercase" }}>Internet Uplink</span>
-                  <div style={{ fontSize: "1rem", fontWeight: 700, margin: "4px 0" }}>{instance.specs?.bandwidth || "1 Gbps Symmetrical"}</div>
-                  <span style={{ fontSize: "0.78rem", color: "var(--ix-fg2)" }}>Data center fiber low-latency pipe</span>
-                </div>
-              </div>
+              <h3 style={{ margin: "0 0 4px", fontSize: "1.1rem" }}>Hardware</h3>
+              <p style={{ margin: "0 0 16px", color: "var(--ix-fg2)" }}>What the machine or its listing reports. For live details, run nvidia-smi or lscpu in the terminal.</p>
+              <dl className="ix-spec">{specs.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
             </div>
           )}
-        </div>
+        </div>}
       </div>
       </div>
     </>

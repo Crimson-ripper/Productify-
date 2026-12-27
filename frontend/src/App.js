@@ -13,6 +13,7 @@ import { CartProvider } from "@/contexts/CartContext";
 import { CreditsProvider } from "@/contexts/CreditsContext";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import { Jugnu } from "@/components/console/Jugnu";
 import ComputeApp, { isConsolePath } from "@/components/ComputeApp";
 import ComputeHome from "@/pages/ComputeHome";
 import GamezoneApp, { isGamezoneAppPath } from "@/components/GamezoneApp";
@@ -153,6 +154,9 @@ const playRoutes = (
   </>
 );
 
+// Main site: Jugnu brings the news (happy for success, worried for errors).
+const TOAST_ICONS = { success: <Jugnu mood="yay" size={2} />, error: <Jugnu mood="oops" size={2} /> };
+
 export function AppRouter() {
   const location = useLocation();
   // Every new page starts at the top (React Router would otherwise keep the old scroll position).
@@ -176,7 +180,7 @@ export function AppRouter() {
   if (location.hash?.includes("session_id=")) return <AuthCallback />;
   return (
     <div className="app-shell">
-      <Navbar />
+      {(IS_PLAY || !isConsolePath(location.pathname)) && <Navbar />}
       <VerifyEmailBar />
       <main className="app-main">
         <Routes>
@@ -253,7 +257,7 @@ export function AppRouter() {
       <CookieBanner />
       <PolicyBumpModal />
       <CreditGraceAlert />
-      <Toaster position="bottom-center" richColors closeButton />
+      <Toaster position="bottom-center" richColors closeButton icons={IS_PLAY ? undefined : TOAST_ICONS} />
     </div>
   );
 }

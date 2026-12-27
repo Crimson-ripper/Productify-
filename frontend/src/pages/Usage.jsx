@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Wallet, ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import SEO from "@/components/SEO";
+import { Jugnu, JugnuLoading, JugnuMessage } from "@/components/console/Jugnu";
+import InstanceTable from "@/components/console/InstanceTable";
 import CreditPlans from "@/components/CreditPlans";
 import { api, money } from "@/lib/api";
 import { IS_PLAY } from "@/lib/site";
 import { useCredits } from "@/contexts/CreditsContext";
-import { runtime } from "@/lib/compute";
+import useInstances from "@/lib/useInstances";
 
 const when = (iso) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -16,13 +18,12 @@ export default function Usage() {
   const { live: balance, running, refreshCredits } = useCredits();
   const [freeClaimed, setFreeClaimed] = useState(false);
   const [hist, setHist] = useState(null);
-  const [sessions, setSessions] = useState(null);   // GPU instances, newest first (main site)
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(() => {
     refreshCredits();
     api.get("/credits/balance").then((r) => setFreeClaimed(!!r.data.free_credits_claimed)).catch(() => {});
-    api.get("/credits/history").then((r) => setHist(r.data)).catch(() => setHist({ entries: [], payments: [] }));
-    if (!IS_PLAY) api.get("/instances").then((r) => setSessions(r.data)).catch(() => setSessions([]));
+    api.get("/credits/history").then((r) => { setHist(r.data); setFailed(false); }).catch(() => setFailed(true));
   }, [refreshCredits]);
   useEffect(() => { load(); }, [load]);
 
@@ -49,38 +50,15 @@ export default function Usage() {
         <CreditPlans claimed={freeClaimed} onBalance={() => load()} />
       </section>
 
-      {!IS_PLAY && (
-        <section className="credits-section" data-testid="usage-sessions">
-          <h2>Usage by instance</h2>
-          {!sessions ? <p className="credits-note">Loading…</p> : sessions.length === 0 ? (
-            <p className="credits-note">No instances yet. Each machine you start will be listed here with its run time and cost.</p>
-          ) : (
-            <div className="dash-table-wrap">
-              <table className="dash-table usage-table">
-                <thead><tr><th>Instance</th><th>Started</th><th>Status</th><th className="num">Run time</th><th className="num">Cost</th></tr></thead>
-                <tbody>
-                  {sessions.slice(0, 25).map((s) => (
-                    <tr key={s.id}>
-                      <td><Link to={`/instances/${s.id}`}><b>{s.template_name || "Container"}</b></Link><small>{s.gpu || s.rental_title} · {money(s.hourly_price)}/hour</small></td>
-                      <td>{s.created_at ? when(s.created_at) : "—"}</td>
-                      <td><span className={s.status === "running" ? "dash-pill ok" : "dash-pill muted"}>{s.status}</span></td>
-                      <td className="num">{runtime(s.live_runtime_seconds || 0)}</td>
-                      <td className="num">{money(s.live_cost || 0)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      )}
+      {!IS_PLAY && <ByInstance />}
 
       <section className="credits-section">
         <h2>History</h2>
         {unpaid.length > 0 && (
           <p className="credits-note">Payment started but not finished: {unpaid.map((p) => `${p.plan_id} (${when(p.created_at)})`).join(", ")}. If you paid, your credits arrive within about 15 minutes. If they don't, email <a href="mailto:billing@productifynow.com">billing@productifynow.com</a>.</p>
         )}
-        {!hist ? <p className="credits-note">Loading…</p> : hist.entries.length === 0 ? (
+        {failed && !hist ? <div className="credits-note" role="alert" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>{!IS_PLAY && <Jugnu mood="oops" size={2} />}Couldn't load your history. Your credits are safe. <button type="button" className="secondary-button" onClick={load}>Try again</button></div>
+          : !hist ? <p className="credits-note">Loading…</p> : hist.entries.length === 0 ? (
           <p className="credits-note">No credit changes yet. Purchases, free credit and usage will appear here.</p>
         ) : (
           <ul className="credits-list">
@@ -97,5 +75,19 @@ export default function Usage() {
         <p className="credits-note">Questions about a charge? See the <Link to="/legal/refunds">Refund Policy</Link> or email <a href="mailto:billing@productifynow.com">billing@productifynow.com</a>.</p>
       </section>
     </main>
+  );
+}
+
+// Main site: every GPU instance with its time and cost.
+function ByInstance() {
+  const { list, error, reload, seconds, cost } = useInstances();
+  return (
+    <section className="credits-section flush" data-testid="usage-sessions">
+      <div className="cg-ch"><h2>Usage by instance</h2>{list?.length > 0 && <span>Total <b className="cg-n">{money(list.reduce((a, i) => a + cost(i), 0))}</b></span>}</div>
+      {list?.length ? <InstanceTable rows={list.slice(0, 25)} seconds={seconds} cost={cost} />
+        : list ? <JugnuMessage kind="sleep" title="No usage yet" action={<Link className="cg-btn go" to="/rentals">Find a machine</Link>}>Run a machine to wake Jugnu, and its time and cost are listed here.</JugnuMessage>
+          : error ? <JugnuMessage kind="error" title="Couldn't load your instances" action={<button type="button" className="cg-btn" onClick={reload}>Try again</button>}>This page lost its connection. Machines that are already running aren't affected.</JugnuMessage>
+            : <JugnuLoading>Jugnu is adding up your usage…</JugnuLoading>}
+    </section>
   );
 }

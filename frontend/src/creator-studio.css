@@ -60,7 +60,7 @@
 .csx-generate{display:grid;justify-items:center;align-content:center;gap:2px;min-width:150px;height:100%;min-height:92px;border:0;border-radius:14px;background:linear-gradient(180deg,#e4ff6b,var(--c-lime));color:#0c110a;font:900 16px var(--f-head);text-transform:uppercase;letter-spacing:.02em;cursor:pointer;box-shadow:0 0 0 1px rgba(200,240,76,.4),0 12px 30px -10px rgba(200,240,76,.55),inset 0 -3px 0 rgba(0,0,0,.12);transition:transform .15s,box-shadow .2s;text-decoration:none}
 .csx-generate small{font:600 11px var(--f-ui);text-transform:none;letter-spacing:0;opacity:.75}
 .csx-generate:hover{transform:translateY(-1px);box-shadow:0 0 0 1px rgba(200,240,76,.6),0 16px 36px -10px rgba(200,240,76,.75)}
-.csx-generate.sm{display:inline-flex;gap:8px;min-width:0;min-height:0;height:46px;padding:0 20px;font-size:14px}
+.csx-generate.sm{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:0;height:46px;padding:0 20px;font-size:14px}
 .csx-soon{display:inline-flex;align-items:center;justify-content:center;gap:5px;font:600 11px var(--f-ui);color:#a3b296}
 .csx-final{margin:8px 4px 2px;color:#a3b296;font-size:12.5px;line-height:1.5}
 .csx-final b{color:#eef5e2}

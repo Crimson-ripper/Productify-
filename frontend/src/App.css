@@ -2630,6 +2630,17 @@ header.topbar,.footer-grid{border:0!important}
 .usage-title{margin:0 0 14px;font-size:clamp(28px,3.4vw,42px)}
 .usage-head{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;align-items:baseline}
 .usage-head a{font-weight:600;text-decoration:underline;text-underline-offset:3px}
-/* The theme makes these buttons dark, the console styles made their text dark too: keep the text readable on Usage. */
-html.theme-a .cx-light .cx-main .credits-hero .primary-button,html.theme-a .cx-light .cx-main .cp-plan .primary-button{color:#fff!important}
-html.theme-a .cx-light .cx-main .credits-hero .primary-button:hover,html.theme-a .cx-light .cx-main .cp-plan .primary-button:hover{background:#22341a!important}
+/* The theme makes main buttons dark while console.css makes their text dark too: keep the text readable on every console page. */
+html.theme-a .cx-light .cx-main .primary-button{color:#fff!important}
+html.theme-a .cx-light .cx-main .primary-button:hover{background:#22341a!important}
+/* Instance page: lime buttons on its dark panel, and light small text inside the dark terminal. */
+html.theme-a .cx-light .cx-main .primary-button.ix-cta{background:var(--c-lime)!important;color:var(--c-forest)!important}
+html.theme-a .cx-light .cx-main .primary-button.ix-cta:hover{background:var(--c-lime-300)!important}
+.cx-light .ix [style*="--term-bg"]{--ix-fg2:#b4c2a6}
+/* Launch panel: the site footer's dark background and the console's dark headings leaked into it. */
+.cx-light .cx-main .lp-head h2{color:#f2f2ee!important}
+.cx-light .cx-main .lp-foot{background:#fff!important;color:var(--c-forest)!important}
+.cx-light .cx-main .lp-foot :is(.lp-cost small,.lp-cost span,.lp-full){color:var(--c-muted)!important}
+.cx-light .cx-main .lp-why,.cx-light .cx-main .lp-why a{color:#a32418!important}
+/* Creator Studio pop-ups: same footer leak. */
+html .cs-ed .cs-ed-foot{background:#fff!important;color:#17230f!important}
