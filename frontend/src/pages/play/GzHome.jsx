@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, Play, Download, Wallet, ArrowRight, Copy } from "lucide-react";
+import { Play } from "lucide-react";
 import { toast } from "sonner";
 import SEO from "@/components/SEO";
+import SessionCard from "@/components/play/SessionCard";
+import SessionTable from "@/components/play/SessionTable";
+import { Jugnu, JugnuLoading, JugnuScene } from "@/components/console/Jugnu";
+import { Skeleton } from "@/components/console/Viz";
+import { GameTile } from "@/pages/GameGuides";
 import { api, money } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCredits } from "@/contexts/CreditsContext";
 import { APP_NAME, GZ_NAME } from "@/lib/site";
 import { ARCADIA_DOWNLOAD_URL } from "@/lib/gamezone";
-import { runtime } from "@/lib/compute";
+import { GAME_GUIDES } from "@/lib/gameGuides";
+import { shortGpu } from "@/lib/gpu";
 import { track } from "@/lib/analytics";
 
 // Getting-started steps the site can't see (download, install) are remembered in this browser only.
@@ -20,7 +26,8 @@ export function markStep(step, done = true) {
   window.dispatchEvent(new Event("gz-checklist"));
 }
 const LIVE = ["finding", "starting", "running"];
-const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+const HOURS_PER_BLOCK = 2;
+const span = (h) => (h < 2 ? `${Math.floor(h * 60)} min` : `${Math.floor(h)} h`);
 
 export default function GzHome() {
   const { user } = useAuth();
@@ -28,6 +35,7 @@ export default function GzHome() {
   const [steps, setSteps] = useState(readSteps);
   const [current, setCurrent] = useState(null);
   const [hist, setHist] = useState(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const on = () => setSteps(readSteps());
@@ -35,9 +43,11 @@ export default function GzHome() {
     return () => window.removeEventListener("gz-checklist", on);
   }, []);
   const load = useCallback(() => {
-    if (!user) return;
-    api.get("/gamezone/play/current").then((r) => setCurrent(r.data.session)).catch(() => setCurrent(null));
-    api.get("/gamezone/play/history").then((r) => setHist(r.data.sessions)).catch(() => setHist([]));
+    if (!user) return undefined;
+    return Promise.all([
+      api.get("/gamezone/play/current").then((r) => setCurrent(r.data.session)),
+      api.get("/gamezone/play/history").then((r) => setHist(r.data.sessions)),
+    ]).then(() => setFailed(false), () => setFailed(true));
   }, [user]);
   useEffect(() => {
     load();
@@ -47,100 +57,62 @@ export default function GzHome() {
 
   const played = (hist || []).length > 0;
   const funded = credits != null && credits >= MIN_CREDITS_TO_START;
+  const live = current && LIVE.includes(current.status) ? current : null;
+  const last = (hist || []).find((s) => Number(s.hourly_price) > 0);
+  const hours = last && credits != null ? Math.max(0, credits) / Number(last.hourly_price) : null;
   const todo = [
-    { id: "downloaded", done: !!steps.downloaded || played, title: `Download ${APP_NAME}`, text: "Our free streaming app for Windows 10/11 (64-bit).",
-      action: <a className="primary-button" href={ARCADIA_DOWNLOAD_URL} download onClick={() => { track("cta_click", { cta_name: "pg_connect_download" }); markStep("downloaded"); }}><Download size={15} /> Download for Windows</a> },
-    { id: "installed", done: !!steps.installed || played, title: `Install ${APP_NAME}`, text: "Windows warns you because the installer isn't signed yet. Here's exactly what to click.",
-      action: <><Link className="secondary-button" to="/arcadia#install">See the install steps</Link><button type="button" className="gza-mark" onClick={() => markStep("installed")}>Mark as done</button></> },
-    { id: "credits", done: funded, title: "Add credits", text: `You pay per minute while a machine is ready for you. You need at least ${money(MIN_CREDITS_TO_START)} to start.`,
-      action: <Link className="secondary-button" to={user ? "/credits#credit-packs" : "/login"}><Wallet size={15} /> {user ? "Add credits" : "Sign in"}</Link> },
-    { id: "play", done: played, title: "Pick a machine and press Play", text: "Choose a machine near you. It's ready in about 5–10 minutes; you aren't charged while it sets up.",
-      action: <Link className="primary-button" to="/play"><Play size={15} /> Play</Link> },
+    { id: "account", done: !!user, title: "Create your account", action: <Link className="cg-btn hi" to="/login">Sign in or sign up</Link> },
+    { id: "downloaded", done: !!steps.downloaded || played, title: `Download ${APP_NAME}`, text: "Our free streaming app for Windows 10 and 11 (64-bit).",
+      action: <a className="cg-btn hi" href={ARCADIA_DOWNLOAD_URL} download onClick={() => { track("cta_click", { cta_name: "pg_connect_download" }); markStep("downloaded"); }}>Download for Windows</a> },
+    { id: "installed", done: !!steps.installed || played, title: `Install ${APP_NAME}`, text: "Windows warns you because the installer isn't signed yet. We show you exactly what to click.",
+      action: <><Link className="cg-btn hi" to="/arcadia#install">See the steps</Link><button type="button" className="cg-btn" onClick={() => markStep("installed")}>Mark as done</button></> },
+    { id: "credits", done: funded, title: "Add credits", text: `You pay per minute, only while a machine is ready for you. You need at least ${money(MIN_CREDITS_TO_START)} to start.`,
+      action: <Link className="cg-btn hi" to="/credits">Add credits</Link> },
+    { id: "play", done: played, title: "Pick a machine and press Play", text: "Setup takes about 5 to 10 minutes and isn't charged.", action: <Link className="cg-btn hi" to="/play">Pick a machine</Link> },
   ];
   const next = todo.find((s) => !s.done);
-  const live = current && LIVE.includes(current.status) ? current : null;
+  const loading = user && !hist && !failed;
 
   return (
-    <div className="gza">
+    <div className="cg">
       <SEO title={`${GZ_NAME} · Home`} path="/app" description={`Start playing on ${GZ_NAME}: get ${APP_NAME}, add credits and pick a gaming machine near you.`} />
-      <header className="gza-head cxh-head">
-        <div>
-          <small>{GZ_NAME} · Beta</small>
-          <h1>{user ? `Hi, ${user.name?.split(" ")[0] || "there"}` : "Start playing"}</h1>
-          <p>{user ? "Everything you need to play, in one place." : `Play your own Steam or Epic games on a cloud gaming PC, streamed to your Windows PC through ${APP_NAME}.`}</p>
-        </div>
-        <div className="cxh-actions">
-          <Link to="/play" className="primary-button"><Play size={16} /> Play now</Link>
-          {!user && <Link to="/login" className="secondary-button">Sign in</Link>}
-        </div>
-      </header>
+      <div className="cg-head"><h1>{user ? `Hi, ${user.name?.split(" ")[0] || "there"}` : "Start playing"}</h1><span className="cg-tag hi">Beta</span></div>
+      {loading && <JugnuLoading>Jugnu is fetching your sessions…</JugnuLoading>}
+      {failed && <div className="cg-card cg-alert" role="alert"><Jugnu mood="oops" /><div><b>Couldn't load your sessions</b><p>This page lost its connection. That doesn't stop a session that is already running.</p></div><button type="button" className="cg-btn" onClick={load}>Try again</button></div>}
+      {live?.low_credit && <div className="cg-card cg-alert low" role="status"><Jugnu mood="zz" /><div><b>Jugnu's light is getting low</b><p>Your credit is running out. Add credits so your session isn't cut short.</p></div><Link className="cg-btn dark" to="/credits">Add credits</Link></div>}
 
-      {live && (
-        <section className="gza-live" aria-live="polite">
-          <div>
-            <small>{live.status === "running" ? "Your machine is ready" : "Setting up your machine…"}</small>
-            <b>{live.gpu} · {live.location}</b>
-            {live.status === "running" && <span>Running {runtime(live.runtime_seconds || 0)} · {money(live.cost || 0)} so far{live.minutes_left != null ? ` · credit for about ${runtime(live.minutes_left * 60)}` : ""}</span>}
-          </div>
-          {live.status === "running" && live.join_code && (
-            <div className="gza-live-code">
-              <span>Session code</span><b>{live.join_code}</b>
-              <button type="button" className="gz-icon-btn" aria-label="Copy session code" onClick={() => navigator.clipboard?.writeText(live.join_code).then(() => toast.success("Code copied"), () => {})}><Copy size={15} /></button>
-            </div>
-          )}
-          <div className="gza-live-actions">
-            {live.connect_url && <a className="primary-button" href={live.connect_url}><Play size={15} /> Open in {APP_NAME}</a>}
-            <Link className="secondary-button" to="/play">Manage session</Link>
-          </div>
-        </section>
-      )}
-
-      {/* Getting started is for new players: hidden for good once they have played a session (or every step is done).
-          Signed in: decided after the session history has loaded, so it doesn't flash. */}
-      {next && !played && (!user || hist) && (
-      <section className="cxh-panel" aria-labelledby="gza-steps-title">
-        <h2 id="gza-steps-title">Getting started {next ? <small className="gza-count">{todo.filter((s) => s.done).length} of {todo.length} done</small> : <small className="gza-count ok">All set</small>}</h2>
-        <ol className="gza-steps">
-          {todo.map((s, i) => (
-            <li key={s.id} className={s.done ? "done" : s === next ? "next" : ""}>
-              <span className="gza-n" aria-hidden="true">{s.done ? <Check size={15} /> : i + 1}</span>
-              <div>
-                <b>{s.title}{s.done && <span className="sr-only"> (done)</span>}</b>
-                <p>{s.text}</p>
-                {s === next && <div className="gza-step-actions">{s.action}</div>}
-              </div>
-            </li>
-          ))}
-        </ol>
+      <section className={user ? "gz-top" : "gz-top one"} aria-label="Now">
+        {user && <div className="cg-fuel">
+          <p>Credit balance</p>
+          {credits == null ? <Skeleton h={48} w={150} /> : <strong className="cg-n">{money(credits)}</strong>}
+          {hours != null && <div className="cg-blk" aria-hidden="true">{[...Array(24)].map((_, i) => <i key={i} className={hours > i * HOURS_PER_BLOCK ? "f" : ""} />)}</div>}
+          <div className="cg-fuel-row"><span>{credits == null ? "Checking…" : hours ? <>About <b>{span(hours)}</b> of play on your last machine.<br />One block is {HOURS_PER_BLOCK} h.</> : credits > 0 ? "Works for Gamezone and Productify GPU rentals." : "Add credits to start playing."}</span>
+            <Link className="cg-btn dark" to="/credits">Add credits</Link></div>
+        </div>}
+        {live ? <SessionCard s={live} more={<Link className="cg-btn ghost" to="/play">Manage session</Link>}
+                             onCopy={() => navigator.clipboard?.writeText(live.join_code).then(() => toast.success("Code copied"), () => toast.error("Couldn't copy the code"))} />
+          : <div className="gz-now"><JugnuScene kind="play" fill /><div>
+              <h2>{played ? "Ready when you are" : "A gaming PC near you, by the hour"}</h2>
+              <p>{played ? (last ? `Last time: ${shortGpu(last.gpu)}${last.location ? ` in ${last.location}` : ""}.` : "Pick a machine and carry on.") : `Play your own Steam or Epic games, streamed to your Windows PC through ${APP_NAME}.`}</p>
+              <div className="cg-acts"><Link className="cg-btn go" to="/play"><Play size={16} aria-hidden="true" /> Pick a machine</Link><Link className="cg-btn ghost" to="/games">See games</Link></div></div></div>}
       </section>
-      )}
 
-      {user && (
-        <div className="cxh-grid">
-          <section className="cxh-panel">
-            <h2>Credits</h2>
-            <p className="gza-big">{credits == null ? "—" : money(credits)}</p>
-            <p className="cxh-empty">One balance for Gamezone and Productify GPU rentals. 1 credit = US$1.</p>
-            <Link to="/credits#credit-packs" className="cxh-more">Add credits <ArrowRight size={14} /></Link>
-          </section>
-          <section className="cxh-panel">
-            <h2>Recent sessions</h2>
-            {!hist ? <p className="cxh-empty">Loading…</p> : !hist.length ? <p className="cxh-empty">No sessions yet.</p> : (
-              <ul className="cxh-list">
-                {hist.slice(0, 4).map((s) => (
-                  <li key={s.id}>
-                    <Play size={14} aria-hidden="true" />
-                    <span className="gza-li"><b>{s.original_title || s.gpu}</b><small>{s.location} · {when(s.created_at)}</small></span>
-                    <span className={s.status === "running" ? "dash-pill ok" : "dash-pill muted"}>{s.status === "terminated" ? "ended" : s.status}</span>
-                    <span className="cxh-num">{money(s.player_cost || 0)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Link to="/sessions" className="cxh-more">All sessions <ArrowRight size={14} /></Link>
-          </section>
-        </div>
-      )}
+      {/* Getting started is for new players: gone for good once they have played, and decided after the history has loaded so it doesn't flash. */}
+      {next && !played && (!user || hist) && (
+        <section className="cg-card" aria-labelledby="gz-steps">
+          <div className="cg-ch"><h2 id="gz-steps">Getting started</h2><span>{todo.filter((s) => s.done).length} of {todo.length} done</span></div>
+          <ol className="cw-steps">{todo.map((s) => <li key={s.id} className={s.done ? "ok" : s === next ? "now" : ""}><div><b>{s.title}{s.done && <span className="jsr"> (done)</span>}</b>{!s.done && s.text && <p>{s.text}</p>}</div>{s === next && <div className="cg-acts">{s.action}</div>}</li>)}</ol>
+        </section>)}
+
+      {played && <section className="cg-card" aria-labelledby="gz-rec">
+        <div className="cg-ch"><h2 id="gz-rec">Recent sessions</h2><Link className="cg-btn sm" to="/sessions">See all</Link></div>
+        <SessionTable rows={hist.slice(0, 4)} />
+      </section>}
+
+      <section className="cw-sec" aria-labelledby="gz-games">
+        <div className="cg-head"><h2 id="gz-games">Games that run here</h2><Link className="cg-btn sm" to="/games">All games</Link></div>
+        <div className="gz-shelf">{GAME_GUIDES.filter((g) => g.status !== "blocked").slice(0, 5).map((g, i) => <GameTile key={g.slug} g={g} i={i} />)}</div>
+      </section>
     </div>
   );
 }

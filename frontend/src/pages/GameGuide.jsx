@@ -78,7 +78,7 @@ export default function GameGuide({ slug: slugProp }) {
               {guide.tips?.length > 0 && (
                 <ul className="gzg-tips">{guide.tips.map((t) => <li key={t}>{t}</li>)}</ul>
               )}
-              <Link to="/" className="primary-button gzg-play" onClick={() => track("cta_click", { cta_name: "game_guide_play", game: guide.slug })}>
+              <Link to="/play" className="primary-button gzg-play" onClick={() => track("cta_click", { cta_name: "game_guide_play", game: guide.slug })}>
                 Pick a machine
               </Link>
             </section>

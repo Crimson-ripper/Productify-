@@ -46,10 +46,16 @@ const SCENES = {
   boot: ["Jugnu lighting up a chip", () => <><R b={[40, 21, 40, 14]} fill="#0e180a" />
     {[...Array(18)].map((_, i) => <R key={i} b={[42 + (i % 9) * 4, 23 + Math.floor(i / 9) * 5, 3, 4]} className="cel" style={{ animationDelay: `${(i % 9) * 0.13}s` }} />)}<At x={52} y={4} mood="up" /></>],
 };
-export function JugnuScene({ kind }) {
+SCENES.play = ["Jugnu at an arcade cabinet", () => <><R b={[30, 6, 24, 30]} fill="#5b3fd6" /><R b={[30, 6, 24, 4]} fill="#8f74ff" /><R b={[33, 12, 18, 11]} fill="#0e0a1e" />
+  {[[35, 20, "#c8f04c"], [38, 20, "#ff7d5c"], [41, 17, "#58c4ff"], [44, 20, "#ffc648"], [41, 20, "#ff8ec6"], [47, 14, "#c8f04c"]].map(([x, y, f], i) => <R key={i} b={[x, y, 2, 2]} fill={f} className="star" style={{ animationDelay: `${i * 0.35}s` }} />)}
+  <R b={[32, 25, 20, 3]} fill="#3b2894" /><R b={[36, 23, 1, 3]} fill="#fff" /><R b={[35, 22, 3, 2]} fill="#ff7a59" /><R b={[44, 25, 2, 2]} fill="#c8f04c" /><R b={[47, 25, 2, 2]} fill="#ffc648" /><At x={58} y={13} mood="up" /></>];
+SCENES.draw = ["Jugnu drawing at an easel", () => <><R b={[33, 6, 24, 20]} fill="#8a6a3c" /><R b={[35, 8, 20, 16]} fill="#fffdf5" /><R b={[35, 26, 2, 10]} fill="#8a6a3c" /><R b={[53, 26, 2, 10]} fill="#8a6a3c" />
+  <R b={[37, 18, 16, 1]} fill="#17130f" /><R b={[39, 11, 5, 6]} fill="#b3122e" /><R b={[46, 13, 6, 1]} fill="#17130f" /><R b={[46, 15, 4, 1]} fill="#17130f" /><At x={62} y={12} mood="up"><R b={[-4, 9, 7, 1]} fill="#ffc648" /><R b={[-5, 9, 1, 1]} fill="#17130f" /></At></>];
+// fill: crop to the box it sits in instead of keeping the 3:1 shape.
+export function JugnuScene({ kind, fill }) {
   const [label, Art] = SCENES[kind];
   return (
-    <svg className="jscene" viewBox="0 0 120 40" role="img" aria-label={label}>
+    <svg className="jscene" viewBox="0 0 120 40" preserveAspectRatio={fill ? "xMidYMax slice" : undefined} role="img" aria-label={label}>
       {[[8, 6], [22, 12], [36, 4], [66, 5], [104, 5], [112, 14], [94, 3]].map(([x, y], i) => <R key={x} b={[x, y, 1, 1]} fill="#dfe8cf" className={i % 2 ? "star late" : "star"} />)}
       <R b={[0, 36, 120, 4]} fill="#2d4a20" />
       {[5, 19, 31, 60, 87, 101, 115].map((x) => <g key={x} fill="#2d4a20"><R b={[x, 34, 1, 2]} /><R b={[x + 2, 33, 1, 3]} /></g>)}

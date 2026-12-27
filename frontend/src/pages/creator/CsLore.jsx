@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Network, Plus, Minus, Trash2, Sparkles, BookOpen, AtSign, CheckCircle2, CircleDot, TriangleAlert, X } from "lucide-react";
+import { Plus, Minus, Trash2, Sparkles, BookOpen, AtSign, CheckCircle2, CircleDot, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import SEO from "@/components/SEO";
+import { JugnuMessage } from "@/components/console/Jugnu";
 import { load, update, uid, blankLore, tagOf } from "@/lib/creator";
 import LoreCanvas, { KINDS, kindOf, mentionMatcher, allLinks, Mentions } from "@/components/creator/LoreCanvas";
 import { SAMPLE } from "@/lib/loreSample";
@@ -115,28 +116,21 @@ export default function CsLore() {
   const cx = (c) => LX + CW * (c - 1) + CW / 2;
 
   if (!els.length) return (
-    <div className="cs csx">
+    <div className="cs csx cg">
       <SEO title="Lore map · Creator Studio · Productify" path="/creator-studio/story/lore" description="See which characters, places and plot threads in your story connect to what." />
       <Pagebar />
-      <div className="lore-empty">
-        <Network size={40} aria-hidden="true" />
-        <h2>Keep the whole story in view</h2>
-        <p>The lore map shows how your characters, places, factions and objects connect, which plot threads run through which chapters, and which setups still need a payoff. It uses the elements you save in My elements.</p>
-        <div className="lore-empty-actions">
-          <button type="button" className="csx-add" onClick={loadSample} data-testid="lore-sample"><BookOpen size={17} /> Try it with a sample story</button>
-          <Link to="/creator-studio/elements" className="cs-ghost"><AtSign size={15} /> Add your own elements</Link>
-        </div>
-      </div>
+      <section className="cg-card"><JugnuMessage kind="search" title="Keep the whole story in view" action={<><button type="button" className="cg-btn go" onClick={loadSample} data-testid="lore-sample">Try it with a sample story</button><Link to="/creator-studio/elements" className="cg-btn">Add your own elements</Link></>}>
+        The lore map shows how your characters, places, factions and objects connect, which plot threads run through which chapters, and which setups still need a payoff. It uses the elements you save in My elements.</JugnuMessage></section>
     </div>);
 
   return (
-    <div className="cs csx lore">
+    <div className="cs csx cg lore">
       <SEO title="Lore map · Creator Studio · Productify" path="/creator-studio/story/lore" description="See which characters, places and plot threads in your story connect to what." />
       <Pagebar>
-        <div className="lore-tools">
-          <button type="button" className="cs-chip" onClick={() => setNewThread({ name: "" })} data-testid="lore-add-thread"><Plus size={15} /> Plot thread</button>
-          <Link to="/creator-studio/elements" className="cs-chip"><AtSign size={15} /> Elements</Link>
-          {!els.some((e) => e.story === "ballad") && <button type="button" className="cs-chip" onClick={loadSample}><BookOpen size={15} /> Sample story</button>}
+        <div className="cw-tools">
+          <button type="button" className="cg-btn go" onClick={() => setNewThread({ name: "" })} data-testid="lore-add-thread"><Plus size={15} /> Plot thread</button>
+          <Link to="/creator-studio/elements" className="cg-btn"><AtSign size={15} /> Elements</Link>
+          {!els.some((e) => e.story === "ballad") && <button type="button" className="cg-btn" onClick={loadSample}><BookOpen size={15} /> Sample story</button>}
         </div>
       </Pagebar>
 
@@ -198,7 +192,7 @@ export default function CsLore() {
                   {cs.length > 0 && <path key={`${t.id}-${selThread?.id === t.id}`} className={`lore-track${selThread?.id === t.id ? " trace" : ""}`} stroke={t.color} d={`M${cx(cs[0])} ${y} H${t.status === "open" ? LX + CW * lore.chapters : cx(last)}`} pathLength={1} />}
                   {Array.from({ length: lore.chapters }, (_, i) => { const c = i + 1; const has = cs.includes(c); const isOpenEnd = t.status === "open" && c === last;
                     return <circle key={c} cx={cx(c)} cy={y} r={has ? (selThread?.id === t.id ? 8 : 6) : 5} className={has ? "lore-stn" : "lore-slot"}
-                      fill={has ? (isOpenEnd ? "#0c110a" : t.color) : "transparent"} stroke={has ? (isOpenEnd ? t.color : "#0c110a") : "transparent"} strokeWidth={isOpenEnd ? 3 : 2.5}
+                      fill={has ? (isOpenEnd ? "#fff" : t.color) : "transparent"} stroke={has ? (isOpenEnd ? t.color : "#fff") : "transparent"} strokeWidth={isOpenEnd ? 3 : 2.5}
                       onClick={() => { patchThread(t.id, (x) => ({ chapters: toggle(x.chapters, c) })); setSel({ type: "thread", id: t.id }); }}>
                       <title>{`${has ? "Remove" : "Add"} chapter ${ROMAN[i]}`}</title></circle>; })}
                 </g>; })}
@@ -210,12 +204,7 @@ export default function CsLore() {
 }
 
 function Pagebar({ children }) {
-  return (
-    <header className="csx-pagebar">
-      <div><span className="ch-eyebrow"><i aria-hidden="true" /> <Link to="/creator-studio/story">Story</Link> · Lore map</span>
-        <h1><Network size={26} aria-hidden="true" /> What connects to what</h1></div>
-      {children}
-    </header>);
+  return <div className="cg-head"><h1>Lore map</h1>{children}</div>;
 }
 
 function ElementDetail({ e, lore, links: all, byId, matcher, onPatch, onRename, onDelete, onGenerate, onUnlink, onThread }) {

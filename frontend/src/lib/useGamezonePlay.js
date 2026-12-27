@@ -28,6 +28,7 @@ export default function useGamezonePlay() {
   const [machines, setMachines] = useState([]);
   const [searched, setSearched] = useState([]);
   const [loadingList, setLoadingList] = useState(false);
+  const [listError, setListError] = useState(false);
   const [offerId, setOfferId] = useState(null);
   const [session, setSession] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -48,7 +49,7 @@ export default function useGamezonePlay() {
     setLoadingList(true);
     try {
       const res = await api.get("/gamezone/play/machines", { params: { ...(c ? { country: c } : {}), ...(originalId ? { original: originalId } : {}) } });
-      setEnabled(res.data.enabled);
+      setEnabled(res.data.enabled); setListError(false);
       if (!res.data.enabled) return;
       setCountry(res.data.country);
       setCountries(res.data.countries || []);
@@ -56,7 +57,7 @@ export default function useGamezonePlay() {
       setSearched(res.data.searched || []);
       setOfferId((cur) => (res.data.machines || []).some((m) => m.offer_id === cur) ? cur : (res.data.machines?.[0]?.offer_id ?? null));
     } catch (err) {
-      setEnabled((e) => e ?? true);
+      setEnabled((e) => e ?? true); setListError(true);
       toast.error(getErrorMessage(err, "Couldn't load machines"));
     } finally {
       setLoadingList(false);
@@ -119,7 +120,7 @@ export default function useGamezonePlay() {
   const changeCountry = (c) => { setCountry(c); loadMachines(c); };
   const picked = machines.find((m) => m.offer_id === offerId);
 
-  return { user, enabled, country, countries, machines, searched, loadingList, offerId, setOfferId, session, setSession, busy,
+  return { user, enabled, country, countries, machines, searched, loadingList, listError, offerId, setOfferId, session, setSession, busy,
            lowDismissed, setLowDismissed, original, originalId, clearOriginal, loadMachines, changeCountry, start, end, copyCode,
            live, picked, local, price };
 }

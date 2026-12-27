@@ -4,34 +4,16 @@ import { APP_NAME, GZ_NAME } from "@/lib/site";
 import { HOW_IT_WORKS, GZ_FAQ, GZ_TROUBLE } from "@/lib/gamezone";
 
 // Gamezone app → Help: troubleshooting first (what players get stuck on), then how it works and the FAQ.
+const Answers = ({ list, open }) => list.map(([q, a], i) => <details key={q} open={open && i === 0}><summary>{q}</summary><p>{a}</p></details>);
 export default function GzHelp() {
   return (
-    <div className="gza">
+    <div className="cg">
       <SEO title={`Help · ${GZ_NAME}`} path="/help" description={`Help with ${GZ_NAME} and ${APP_NAME}: Windows SmartScreen, install prompts, session codes, lag and controllers.`} />
-      <header className="gza-head">
-        <small>{GZ_NAME}</small>
-        <h1>Help</h1>
-        <p>Answers to the problems players run into most. Still stuck? <Link to="/legal/contact">Contact us</Link>.</p>
-      </header>
-      <section className="cxh-panel" aria-labelledby="gza-trouble">
-        <h2 id="gza-trouble">Troubleshooting</h2>
-        <div className="lp-faq">
-          {GZ_TROUBLE.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
-        </div>
-        <p className="cxh-empty">Installing for the first time? Follow the <Link to="/arcadia#install">step-by-step install guide</Link>.</p>
-      </section>
-      <section className="cxh-panel" aria-labelledby="gza-how">
-        <h2 id="gza-how">How it works</h2>
-        <ol className="hm-steps">
-          {HOW_IT_WORKS.map(([t, d], i) => <li key={t}><span className="hm-step-n">{i + 1}</span><b>{t}</b><p>{d}</p></li>)}
-        </ol>
-      </section>
-      <section className="cxh-panel" aria-labelledby="gza-faq">
-        <h2 id="gza-faq">FAQ</h2>
-        <div className="lp-faq">
-          {GZ_FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
-        </div>
-      </section>
+      <div className="cg-head"><h1>Help</h1><Link className="cg-btn" to="/legal/contact">Contact us</Link></div>
+      <section className="cg-card cw-qa" aria-labelledby="gz-trouble"><div className="cg-ch"><h2 id="gz-trouble">When something goes wrong</h2><Link className="cg-btn sm" to="/arcadia#install">Install guide</Link></div><Answers list={GZ_TROUBLE} open /></section>
+      <section className="cg-card" aria-labelledby="gz-how"><div className="cg-ch"><h2 id="gz-how">How it works</h2></div>
+        <ol className="cw-steps">{HOW_IT_WORKS.map(([t, d]) => <li key={t}><div><b>{t}</b><p>{d}</p></div></li>)}</ol></section>
+      <section className="cg-card cw-qa" aria-labelledby="gz-faq"><div className="cg-ch"><h2 id="gz-faq">Questions players ask</h2></div><Answers list={GZ_FAQ} /></section>
     </div>
   );
 }

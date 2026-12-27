@@ -15,6 +15,15 @@ export function StatusBadge({ status }) {
   return <span className={`gzg-badge gzg-${status}`}>{STATUS[status].label}</span>;
 }
 
+const TINTS = ["#ff7d5c", "#58c4ff", "#ffc648", "#ff8ec6", "#a893ff", "#c8f04c", "#3ddcb6"];
+export function GameTile({ g, i = 0 }) {
+  return (
+    <Link to={`/games/${g.slug}`} className={`gz-game ${g.status === "blocked" ? "no" : ""}`} style={{ "--g": TINTS[i % TINTS.length] }}>
+      <div className="cv">{g.image ? <GuideArt guide={g} /> : <span>{g.title}</span>}</div>
+      <div><b>{g.title}</b><small>{g.genre}, {g.price.toLowerCase()}</small>{g.rtx && <small className="rtx">RTX not supported yet</small>}</div>
+    </Link>);
+}
+
 const GROUPS = ["tested", "should", "blocked"];
 
 export default function GameGuides() {
@@ -25,40 +34,15 @@ export default function GameGuides() {
         description="Which PC games run on a Gamezone cloud GPU: games we tested, games that should work and games whose anti-cheat blocks cloud machines. Buy them on the official store and play them on Gamezone."
         path="/games"
       />
-      <div className="gzg">
-      <section className="gzg-hero">
-        <h1>Which games run here</h1>
-        <p>
-          You bring your own games: buy them on the official store, sign in to your Steam or Epic account
-          in a Gamezone session and play. This list shows what we tested, what should work and what is blocked.
-        </p>
-      </section>
-
-      {GROUPS.map((status) => {
-        const games = GAME_GUIDES.filter((g) => g.status === status);
-        return (
-          <section key={status} className="gzg-group" aria-labelledby={`gzg-${status}-h`}>
-            <div className="gzg-group-head">
-              <h2 id={`gzg-${status}-h`}>{STATUS[status].label}</h2>
-              <p>{STATUS[status].note}</p>
-            </div>
-            <div className="gzg-grid">
-              {games.map((g) => (
-                <Link key={g.slug} to={`/games/${g.slug}`} className={`gzg-card gzg-card-${status}`}>
-                  <div className="gzg-art"><GuideArt guide={g} /></div>
-                  <div className="gzg-card-body">
-                    <h3>{g.title}</h3>
-                    <div className="gzg-meta">{g.genre} · {g.price}</div>
-                    {g.rtx && <div className="gzg-rtx-tag">RTX not supported yet</div>}
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </section>
-        );
-      })}
-
-      <section className="gzg-fineprint">
+      <div className="cg">
+      <div className="cg-head"><h1>Games</h1><Link className="cg-btn go" to="/play">Pick a machine</Link></div>
+      <p className="cw-lead">You bring your own games: get them on the official store, sign in to your Steam or Epic account in a session, and play. This list shows what we tested, what should work and what is blocked.</p>
+      {GROUPS.map((status) => (
+        <section key={status} className="cw-sec" aria-labelledby={`gzg-${status}-h`}>
+          <div><h2 id={`gzg-${status}-h`}>{STATUS[status].label}</h2><p>{STATUS[status].note}</p></div>
+          <div className="gz-shelf">{GAME_GUIDES.filter((g) => g.status === status).map((g, i) => <GameTile key={g.slug} g={g} i={i} />)}</div>
+        </section>))}
+      <section className="cw-fine">
         <p>
           {GZ_NAME} isn't affiliated with Valve, Epic Games or any game's publisher. You need to own each
           game on your own Steam or Epic account; we don't sell or supply games. Store artwork belongs to

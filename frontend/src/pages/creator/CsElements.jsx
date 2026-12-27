@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AtSign, Plus, Users, MapPin, Box, Trash2, X, ImagePlus, Repeat, Flag } from "lucide-react";
+import { Plus, Users, MapPin, Box, Trash2, X, ImagePlus, Flag } from "lucide-react";
 import { toast } from "sonner";
 import SEO from "@/components/SEO";
+import { JugnuMessage } from "@/components/console/Jugnu";
 import { ELEMENT_KINDS, load, update, uid, tagOf } from "@/lib/creator";
 
 // Elements (/creator-studio/elements), Higgsfield "My elements" pattern: characters, locations and props
@@ -38,34 +39,24 @@ export default function CsElements() {
     try { const img = await shrink(f); setForm((x) => ({ ...x, img })); } catch { toast.error("Couldn't read that image."); }
   };
 
-  return (
-    <div className="cs csx">
-      <SEO title="Elements · Creator Studio · Productify" path="/creator-studio/elements" description="Characters, locations and props you reuse with @ to keep them consistent across every prompt." />
-      <header className="csx-pagebar">
-        <div><span className="ch-eyebrow"><i aria-hidden="true" /> My elements</span>
-          <h1><AtSign size={26} aria-hidden="true" /> Characters, places and props</h1></div>
-        <button type="button" className="csx-add" onClick={() => setForm({ kind: tab === "all" ? "character" : tab, name: "", desc: "", img: "" })} data-testid="cs-add-element"><Plus size={17} /> Add new</button>
-      </header>
-      <div className="cs-otabs" role="tablist">
-        {[["all", "All"], ...ELEMENT_KINDS].map(([k, l]) => <button type="button" role="tab" key={k} aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}<b>{k === "all" ? s.elements.length : s.elements.filter((e) => e.kind === k).length}</b></button>)}
-      </div>
+  const add = () => setForm({ kind: tab === "all" ? "character" : tab, name: "", desc: "", img: "" });
 
-      {list.length === 0 ? (
-        <div className="csx-explain">
-          {[[Plus, "Create element", "Add a character, location or prop with a picture and a short description of how it looks."],
-            [AtSign, "Add to the prompt", "Type @ in the Studio prompt and pick it. Its description goes into the prompt for you."],
-            [Repeat, "Stay consistent", "The same words every time keep faces, outfits and places looking the same from panel to panel."]].map(([I, t, d], i) => (
-            <div key={t} className="csx-explain-card" style={{ "--i": i }}><I size={20} /><b>{t}</b><span>{d}</span></div>))}
-        </div>
-      ) : (
-        <div className="csx-els">
-          {list.map((e) => { const I = KIND_ICON[e.kind]; return (
-            <article key={e.id} className="csx-el">
-              <button type="button" className="csx-el-img" onClick={() => setForm(e)} aria-label={`Edit ${e.name}`}>{e.img ? <img src={e.img} alt={e.name} /> : <I size={30} />}</button>
-              <div><b>{e.name}</b><code>@{e.tag}</code><p>{e.desc || "No description yet."}</p></div>
-              <button type="button" className="cs-icon" aria-label={`Delete ${e.name}`} onClick={() => setS(update((x) => ({ ...x, elements: x.elements.filter((y) => y.id !== e.id) })))}><Trash2 size={15} /></button>
-            </article>); })}
-        </div>)}
+  return (
+    <div className="cg">
+      <SEO title="Elements · Creator Studio · Productify" path="/creator-studio/elements" description="Characters, locations and props you reuse with @ to keep them consistent across every prompt." />
+      <div className="cg-head"><h1>My elements</h1>
+        <span className="cg-seg" role="group" aria-label="Kind">{[["all", "All"], ...ELEMENT_KINDS].map(([k, l]) => { const n = k === "all" ? s.elements.length : s.elements.filter((e) => e.kind === k).length; return <button type="button" key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}{n ? ` ${n}` : ""}</button>; })}</span>
+        <button type="button" className="cg-btn go" onClick={add} data-testid="cs-add-element"><Plus size={16} aria-hidden="true" /> New element</button></div>
+      <p className="cw-lead">Describe a character, place or prop once, then use it in any prompt with <b className="cw-tag">@name</b> so it looks the same every time.</p>
+
+      {list.length === 0
+        ? <section className="cg-card"><JugnuMessage kind="draw" title={s.elements.length ? "None of this kind yet" : "No elements yet"} action={<button type="button" className="cg-btn go" onClick={add}><Plus size={16} aria-hidden="true" /> New element</button>}>Add your main character first. One picture and one sentence are enough.</JugnuMessage></section>
+        : <div className="cw-cards">{list.map((e) => { const I = KIND_ICON[e.kind] || Users; return (
+            <article key={e.id} className="cg-card cw-el">
+              <button type="button" className="im" onClick={() => setForm(e)} aria-label={`Edit ${e.name}`}>{e.img ? <img src={e.img} alt={e.name} /> : <I size={30} aria-hidden="true" />}</button>
+              <div><b>{e.name}</b><code>@{e.tag}</code><p>{e.desc || "No description yet."}</p>
+                <div className="cg-acts"><button type="button" className="cg-btn sm" onClick={() => setForm(e)}>Edit</button><button type="button" className="cg-btn sm cw-sq" aria-label={`Delete ${e.name}`} onClick={() => setS(update((x) => ({ ...x, elements: x.elements.filter((y) => y.id !== e.id) })))}><Trash2 size={15} /></button></div></div>
+            </article>); })}</div>}
 
       {form && createPortal(
         <div className="cx-light cs-ed-wrap" onMouseDown={(e) => { if (e.target === e.currentTarget) setForm(null); }}>

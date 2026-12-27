@@ -52,7 +52,7 @@ export default function MiniEditor({ item, onClose, onSaved }) {
     t.getContext("2d").drawImage(c, 0, 0, t.width, t.height);
     const src = t.toDataURL("image/jpeg", 0.82);
     update((st) => ({ ...st, images: [{ id: uid(), src, title: item.title?.replace(/^Example · /, "Edit of ") || "Edited image", at: new Date().toISOString() }, ...st.images].slice(0, MAX_IMAGES) }));
-    toast.success("Saved to Outputs (kept in this browser)."); onSaved?.();
+    toast.success("Saved in My generations"); onSaved?.();
   };
 
   return createPortal(
@@ -85,7 +85,7 @@ export default function MiniEditor({ item, onClose, onSaved }) {
           <button type="button" className="cs-ghost" onClick={() => setS(START)}><RotateCcw size={15} /> Reset</button>
           <span />
           <button type="button" className="cs-ghost" onClick={download} disabled={!img}><Download size={15} /> Download PNG</button>
-          <button type="button" className="primary-button" onClick={keep} disabled={!img} data-testid="cs-editor-save"><Save size={16} /> Save to Outputs</button>
+          <button type="button" className="primary-button" onClick={keep} disabled={!img} data-testid="cs-editor-save"><Save size={16} /> Save a copy</button>
         </footer>
       </section>
     </div>,

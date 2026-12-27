@@ -154,11 +154,12 @@ const playRoutes = (
   </>
 );
 
-// Main site: Jugnu brings the news (happy for success, worried for errors).
+// Jugnu brings the news (happy for success, worried for errors).
 const TOAST_ICONS = { success: <Jugnu mood="yay" size={2} />, error: <Jugnu mood="oops" size={2} /> };
 
 export function AppRouter() {
   const location = useLocation();
+  const inConsole = IS_PLAY ? isGamezoneAppPath(location.pathname) : isConsolePath(location.pathname) || isCreatorPath(location.pathname);
   // Every new page starts at the top (React Router would otherwise keep the old scroll position).
   // Links to a #section still jump to that section. Instant, not smooth, so pages don't slide.
   useEffect(() => {
@@ -180,7 +181,7 @@ export function AppRouter() {
   if (location.hash?.includes("session_id=")) return <AuthCallback />;
   return (
     <div className="app-shell">
-      {(IS_PLAY || !isConsolePath(location.pathname)) && <Navbar />}
+      {!inConsole && <Navbar />}
       <VerifyEmailBar />
       <main className="app-main">
         <Routes>
@@ -253,11 +254,11 @@ export function AppRouter() {
           </>)}
         </Routes>
       </main>
-      {!(IS_PLAY ? isGamezoneAppPath(location.pathname) : isConsolePath(location.pathname) || isCreatorPath(location.pathname)) && <Footer />}
+      {!inConsole && <Footer />}
       <CookieBanner />
       <PolicyBumpModal />
       <CreditGraceAlert />
-      <Toaster position="bottom-center" richColors closeButton icons={IS_PLAY ? undefined : TOAST_ICONS} />
+      <Toaster position="bottom-center" richColors closeButton icons={TOAST_ICONS} />
     </div>
   );
 }

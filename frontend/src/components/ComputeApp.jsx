@@ -1,11 +1,6 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import { Home, Cpu, Server, LayoutTemplate, HardDrive, Wallet, ReceiptText, Settings } from "lucide-react";
+import { Home, Cpu, Server, LayoutTemplate, HardDrive, Wallet, ReceiptText, Settings, Plus, LayoutDashboard, Package, Palette } from "lucide-react";
 import AppFrame, { inPaths } from "@/components/AppFrame";
-import ConsoleHeader from "@/components/console/ConsoleHeader";
 import { useCredits } from "@/contexts/CreditsContext";
-import "@/console.css";
-import "@/gpu-console.css";
 
 // GPU console (main site, 2026-12-14): the app frame around the compute pages, on their existing URLs.
 const ITEMS = [
@@ -22,13 +17,16 @@ const ITEMS = [
 export const CONSOLE_PATHS = ["/compute", "/rentals", "/instances", "/credits", "/usage", "/profile"];
 export const isConsolePath = (p) => inPaths(CONSOLE_PATHS, p);
 
+const MENU = { home: "Productify website", links: [
+  { to: "/dashboard", label: "Dashboard", adminLabel: "Admin console", icon: LayoutDashboard },
+  { to: "/seller-studio", label: "Seller studio", icon: Package },
+  { to: "/creator-studio", label: "Creator Studio", icon: Palette },
+  { to: "/profile", label: "Settings", icon: Settings },
+] };
+
 export default function ComputeApp() {
   const { running } = useCredits();
-  const [min, setMin] = useState(() => { try { return localStorage.getItem("pfy_side") === "min"; } catch { return false; } });
-  const toggle = () => { setMin(!min); try { localStorage.setItem("pfy_side", min ? "full" : "min"); } catch { /* private mode: just not remembered */ } };
   const items = ITEMS.map((it) => (it.to === "/instances" ? { ...it, count: running } : it));
-  return <AppFrame items={items} look={min ? "cx-gpu min" : "cx-gpu"}
-                   brand={<Link to="/" className="cx-brand" title="Productify website"><span className="cx-mark">P</span><span>productify</span></Link>}
-                   header={<ConsoleHeader items={items} onToggle={toggle} collapsed={min} />} cta={{ to: "/rentals?available=1", label: "New instance" }} label="GPU console"
-                   testid="compute-console" signInNote="to launch and track machines" help="/faq" theme="light" />;
+  return <AppFrame items={items} name="productify" label="GPU console" testid="compute-console" menu={MENU}
+                   cta={{ to: "/rentals?available=1", label: "New instance", icon: Plus }} />;
 }

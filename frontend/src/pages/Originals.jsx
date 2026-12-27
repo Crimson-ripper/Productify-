@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ThumbsUp, Gift, Upload } from "lucide-react";
 import SEO from "@/components/SEO";
+import { JugnuLoading, JugnuMessage } from "@/components/console/Jugnu";
 import { API, api, money } from "@/lib/api";
 import { GZ_NAME } from "@/lib/site";
 
@@ -24,11 +25,13 @@ const SORTS = [["top", "Top rated"], ["new", "New"], ["played", "Most played"]];
 export default function Originals() {
   const [sort, setSort] = useState("top");
   const [games, setGames] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
-    setGames(null);
-    api.get("/originals", { params: { sort } }).then((r) => setGames(r.data.games), () => setGames([]));
-  }, [sort]);
+    setGames(null); setFailed(false);
+    api.get("/originals", { params: { sort } }).then((r) => setGames(r.data.games), () => setFailed(true));
+  }, [sort, tries]);
 
   return (
     <>
@@ -37,52 +40,22 @@ export default function Originals() {
         description="Indie games uploaded by their developers. Play them on a Gamezone cloud GPU from your Windows PC, rate them, and upload your own."
         path="/originals"
       />
-      <div className="gzg">
-        <section className="gzg-hero gzo-hero">
-          <h1>Originals</h1>
-          <p>
-            Indie games uploaded by the people who made them. Press Play and the game opens on a cloud GPU near you,
-            streamed to your PC through Arcadia. Some come with free minutes from their developer.
-          </p>
-          <Link to="/originals/studio" className="primary-button gzo-cta"><Upload size={15} /> Upload your game</Link>
-        </section>
-
-        <nav className="gzo-sort" aria-label="Sort games">
-          {SORTS.map(([key, label]) => (
-            <button key={key} className={sort === key ? "on" : ""} aria-pressed={sort === key} onClick={() => setSort(key)}>{label}</button>
-          ))}
-        </nav>
-
-        {games === null && <p className="gzo-muted">Loading games…</p>}
-        {games && games.length === 0 && (
-          <div className="gzo-empty">
-            <h2>No Originals yet</h2>
-            <p>The first games are in review. Made a game? Upload it and it could be one of the first here.</p>
-          </div>
-        )}
-        {games && games.length > 0 && (
-          <div className="gzg-grid">
-            {games.map((g) => {
-              const pct = likePct(g);
-              return (
-                <Link key={g.id} to={`/originals/${g.slug}`} className="gzg-card">
-                  <div className="gzg-art"><OriginalCover game={g} /></div>
-                  <div className="gzg-card-body">
-                    <h3>{g.title}</h3>
-                    <div className="gzg-meta">{g.genre || "Indie"} · by {g.developer_name}</div>
-                    <div className="gzo-card-foot">
-                      {pct != null ? <span><ThumbsUp size={13} /> {pct}%</span> : <span className="gzo-muted">No ratings yet</span>}
-                      <span>{g.price > 0 ? money(g.price) : "Free"}</span>
-                    </div>
-                    {g.promo_active && <div className="gzo-free"><Gift size={13} /> {g.promo_minutes} min free</div>}
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        )}
-
-        <p className="gzg-fineprint">
+      <div className="cg">
+        <div className="cg-head"><h1>Originals</h1>
+          {games?.length > 0 && <span className="cg-seg" role="group" aria-label="Sort games">{SORTS.map(([key, label]) => <button key={key} type="button" aria-pressed={sort === key} onClick={() => setSort(key)}>{label}</button>)}</span>}
+          <Link to="/originals/studio" className="cg-btn hi"><Upload size={15} aria-hidden="true" /> Upload your game</Link></div>
+        <p className="cw-lead">Indie games uploaded by the people who made them. Press Play and the game opens on a cloud GPU near you, streamed to your PC through Arcadia. Some come with free minutes from their developer.</p>
+        {games === null && !failed && <JugnuLoading>Jugnu is fetching the games…</JugnuLoading>}
+        {failed && <section className="cg-card"><JugnuMessage kind="error" title="Couldn't load the games" action={<button type="button" className="cg-btn" onClick={() => setTries((n) => n + 1)}>Try again</button>}>This page lost its connection.</JugnuMessage></section>}
+        {games?.length === 0 && <section className="cg-card"><JugnuMessage kind="draw" title="The first Originals are in review" action={<Link to="/originals/studio" className="cg-btn go">Upload your game</Link>}>Made a game? It could be one of the first here.</JugnuMessage></section>}
+        {games?.length > 0 && <div className="gz-shelf">{games.map((g) => { const pct = likePct(g); return (
+          <Link key={g.id} to={`/originals/${g.slug}`} className="gz-game" style={{ "--g": "#a893ff" }}>
+            <div className="cv">{g.cover ? <OriginalCover game={g} /> : <span>{g.title}</span>}</div>
+            <div><b>{g.title}</b><small>{g.genre || "Indie"}, by {g.developer_name}</small>
+              <small className="ft"><span><ThumbsUp size={13} aria-hidden="true" /> {pct != null ? `${pct}%` : "No ratings yet"}</span><span>{g.price > 0 ? money(g.price) : "Free"}</span></small>
+              {g.promo_active && <span className="cg-tag hi"><Gift size={13} aria-hidden="true" /> {g.promo_minutes} min free</span>}</div>
+          </Link>); })}</div>}
+        <p className="cw-fine">
           Originals are uploaded by their developers and checked by us before they appear here. Each one runs on its own
           cloud machine that is deleted after your session. Something wrong with a game? Use "Report" on its page or write to{" "}
           <a href="mailto:legal@productifynow.com">legal@productifynow.com</a>.

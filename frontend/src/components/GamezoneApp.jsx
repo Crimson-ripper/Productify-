@@ -1,7 +1,7 @@
-import { Home, Play, Download, History, Gamepad2, Sparkles, Wallet, ReceiptText, Settings, LifeBuoy } from "lucide-react";
+import { Home, Play, Download, History, Gamepad2, Sparkles, Wallet, ReceiptText, Settings, LifeBuoy, Upload, Server } from "lucide-react";
 import AppFrame, { inPaths } from "@/components/AppFrame";
-import "@/console.css";
-import { APP_NAME } from "@/lib/site";
+import "@/apps.css";
+import { APP_NAME, GZ_NAME, MAIN_URL } from "@/lib/site";
 
 // Gamezone app (play site, 2026-12-14): "Start playing" opens this frame; the landing page at "/" stays for visitors.
 const ITEMS = [
@@ -16,12 +16,18 @@ const ITEMS = [
   { to: "/profile", label: "Settings", icon: Settings, auth: true, group: "Account" },
   { to: "/help", label: "Help", icon: LifeBuoy, group: "Account" },
 ];
-// Paths inside the frame (App.js hides the footer on these). Originals' studio/review pages stay outside.
+// Paths inside the frame (App.js hides the website navbar and footer on these). Originals' studio/review pages stay outside.
 export const GZ_APP_PATHS = ["/app", "/play", "/arcadia", "/sessions", "/games", "/originals", "/credits", "/usage", "/profile", "/help"];
 const OUTSIDE = ["/originals/studio", "/originals/review"];
 export const isGamezoneAppPath = (p) => inPaths(GZ_APP_PATHS, p) && !inPaths(OUTSIDE, p);
 
+const MENU = { home: `${GZ_NAME} website`, links: [
+  { href: MAIN_URL, label: "Productify", icon: Server },
+  { to: "/originals/studio", label: "Upload a game", icon: Upload },
+  { to: "/profile", label: "Settings", icon: Settings },
+] };
+
 export default function GamezoneApp() {
-  return <AppFrame items={ITEMS} cta={{ to: "/play", label: "Play now", icon: Play }} label="Gamezone"
-                   testid="gamezone-app" signInNote="to play and see your sessions" help="/help" theme="light" />;
+  return <AppFrame items={ITEMS} look="cx-gz" mark={GZ_NAME[0]} name={GZ_NAME.toLowerCase()} label={GZ_NAME} testid="gamezone-app" menu={MENU} help="/help"
+                   cta={{ to: "/play", label: "Play now", icon: Play }} />;
 }

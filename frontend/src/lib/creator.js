@@ -29,7 +29,7 @@ export const STYLES = [
 export const RATIOS = [["1:1", 1024, 1024], ["4:5", 896, 1120], ["16:9", 1344, 768], ["9:16", 768, 1344]];
 
 // Our own art from the "Unpaid Debt" manhwa, shown only as labelled examples.
-export const EXAMPLES = ["p083", "p033", "p021", "p055", "p008", "p046", "p067", "p080", "p088"].map((n) => ({
+export const EXAMPLES = ["p083", "p033", "p021", "p055", "p008", "p046", "p067", "p088"].map((n) => ({
   id: `ex-${n}`, src: `/img/cs/${n}.webp`, title: "Example · The Unpaid Debt", example: true,
 }));
 // Hero posters (Higgsfield-style fanned cards), our own art.

@@ -82,7 +82,7 @@ export default function OriginalGame() {
   const play = () => {
     if (!user) return needLogin();
     track("cta_click", { cta_name: "original_open_play", game: g.slug });
-    navigate(`/?original=${g.id}`);
+    navigate(`/play?original=${g.id}`);
   };
 
   return (

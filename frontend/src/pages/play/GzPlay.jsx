@@ -1,25 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
 import { storeLink } from "@/lib/creditStore";
 import { Link } from "react-router-dom";
-import { MapPin, Play, Square, Copy, AlertTriangle, RefreshCw, Gift, X, Gamepad2, Zap, Clock, Cpu, MemoryStick, ShieldCheck, ChevronDown, Download } from "lucide-react";
+import { Gift, MapPin, Play, RefreshCw, X } from "lucide-react";
+import GpuChip from "@/components/console/GpuChip";
+import SessionCard from "@/components/play/SessionCard";
+import { Jugnu, JugnuLoading, JugnuMessage } from "@/components/console/Jugnu";
+import { Skeleton } from "@/components/console/Viz";
+import { gpuClass, shortGpu } from "@/lib/gpu";
 import SEO from "@/components/SEO";
 import { money } from "@/lib/api";
-import { track } from "@/lib/analytics";
 import { APP_NAME, GZ_NAME } from "@/lib/site";
-import { ARCADIA_DOWNLOAD_URL } from "@/lib/gamezone";
 import { useCredits } from "@/contexts/CreditsContext";
 import useGamezonePlay, { regionName, fmtTime } from "@/lib/useGamezonePlay";
-import { GlyphField, Signal, signalOf } from "@/components/play/GameBits";
+import { Signal, signalOf } from "@/components/play/GameBits";
 
-// Gamezone app → Play (2026-12-15): lime-and-white with gaming touches. Same flow and API as before (lib/useGamezonePlay):
+// Gamezone app → Play (new look 2026-12-27). Same flow and API as before (lib/useGamezonePlay):
 // pick a machine, press Play, the machine is set up (not billed), then Arcadia connects with the session code.
 const SORTS = [["value", "Best value"], ["price", "Cheapest"], ["ping", "Lowest delay"]];
-const series = (gpu) => { const m = String(gpu).match(/(RTX|GTX|RX)\s?(\d)\d{2,3}/i); return m ? `${m[1].toUpperCase()} ${m[2]}0 series` : null; };
-const STEPS = [["finding", "Finding your machine"], ["starting", "Setting it up"], ["running", "Ready to play"]];
 
 export default function GzPlay() {
   const p = useGamezonePlay();
-  const { user, enabled, country, countries, machines, searched, loadingList, offerId, setOfferId, session, setSession, busy,
+  const { user, enabled, country, countries, machines, searched, loadingList, listError, offerId, setOfferId, session, setSession, busy,
           lowDismissed, setLowDismissed, original, clearOriginal, loadMachines, changeCountry, start, end, copyCode, live, local, price } = p;
   const { live: credits } = useCredits();
   const [sort, setSort] = useState("value");
@@ -48,190 +49,101 @@ export default function GzPlay() {
 
   const hours = picked && credits != null && picked.price > 0 ? Math.max(0, credits) / picked.price : null;
   const away = searched.length > 0 && searched[0] !== country;
-  const step = session ? Math.max(0, STEPS.findIndex(([s]) => s === session.status)) : 0;
+  const ready = session?.status === "running", over = session?.status === "terminated";
+
+  const span = (h) => (h >= 1 ? `about ${h >= 10 ? Math.floor(h) : h.toFixed(1)} h` : h > 0 ? `about ${Math.round(h * 60)} min` : "nothing yet");
+  const first = loadingList && !machines.length;
 
   return (
-    <div className="gza gp">
+    <div className="cg">
       <SEO title={`Play · ${GZ_NAME}`} path="/play" description={`Pick a gaming machine near you and play your own Steam or Epic games through ${APP_NAME}.`} />
+      <div className="cg-head">
+        <h1>{live ? (ready ? "Your machine is ready" : "Setting up your machine") : over ? "Session ended" : "Pick your machine"}</h1>
+        {enabled && !live && !over && <div className="cw-tools">
+          <label className="cw-sel"><span className="jsr">Region</span><MapPin size={15} aria-hidden="true" />
+            <select value={country} onChange={(e) => changeCountry(e.target.value)}>{countries.map((c) => <option key={c} value={c}>{regionName(c)}</option>)}</select></label>
+          {gpus.length > 1 && <label className="cw-sel"><span className="jsr">GPU</span>
+            <select value={gpu} onChange={(e) => setGpu(e.target.value)}><option value="">All GPUs</option>{gpus.map((g) => <option key={g}>{g}</option>)}</select></label>}
+          <span className="cg-seg" role="group" aria-label="Sort machines">{SORTS.map(([k, l]) => <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)}>{l}</button>)}</span>
+          <button type="button" className="cg-btn cw-sq" onClick={() => loadMachines(country)} disabled={loadingList} aria-label="Refresh machines"><RefreshCw size={16} className={loadingList ? "spin" : ""} /></button>
+        </div>}
+      </div>
 
-      <header className="gp-hero ch-rise" style={{ "--i": 0 }}>
-        <GlyphField />
-        <div className="gp-hero-txt">
-          <span className="gp-eyebrow"><Gamepad2 size={14} /> Cloud gaming · Beta</span>
-          <h1>{live ? "Your rig is on" : "Pick your rig"}</h1>
-          <p>{live ? "Connect with Arcadia and choose Steam or Epic. Time and cost run only while the machine is ready."
-                   : "A gaming PC near you, by the hour. Your own Steam and Epic games, streamed to your PC through Arcadia."}</p>
-        </div>
-        <div className="gp-hero-stats" aria-label="Right now">
-          <div><b>{machines.length || "—"}</b><small>machines free</small></div>
-          <div><b>{groups.length ? Math.min(...machines.map((m) => m.ping_ms ?? 999)) : "—"}<i> ms</i></b><small>lowest delay</small></div>
-          <div><b>{credits == null ? "—" : money(credits)}</b><small>your credit</small></div>
-        </div>
-      </header>
+      {enabled === null && <JugnuLoading>Jugnu is looking for machines near you…</JugnuLoading>}
+      {enabled === false && <section className="cg-card"><JugnuMessage kind="sleep" title="Gamezone isn't open yet">We'll let you know when you can play.</JugnuMessage></section>}
 
-      {enabled === false && <section className="ch-card gp-off"><b>Gamezone isn't open yet.</b><p>We'll let you know when you can play.</p></section>}
+      {enabled && live && <div aria-live="polite" className="cw-stack">
+        <SessionCard s={session} onEnd={end} onCopy={copyCode} busy={busy} />
+        {ready && session.idle_seconds_left != null && <div className="cg-card cg-alert low" role="status"><Jugnu mood="oops" /><div><b>You aren't connected yet</b><p>This session ends in about {Math.max(1, Math.ceil(session.idle_seconds_left / 60))} min unless you connect with {APP_NAME}, so it doesn't use up your credit.</p></div></div>}
+        <section className="cg-card"><ol className="cw-steps">
+          <li className={session.status === "finding" ? "now" : "ok"}><div><b>{session.status === "finding" ? "Finding your machine" : "Machine found"}</b><p>{[shortGpu(session.gpu), session.location].filter(Boolean).join(" in ") || "This takes a moment."}</p></div></li>
+          <li className={ready ? "ok" : session.status === "starting" ? "now" : ""}><div><b>Set up</b><p>Usually 5 to 10 minutes. Not charged while it sets up.</p></div></li>
+          <li className={ready ? "now" : ""}><div><b>Play</b><p>{session.original_title ? `Open ${APP_NAME}, and ${session.original_title} starts by itself.` : `Open ${APP_NAME}, choose Steam or Epic, and sign in to your own account.`} No {APP_NAME} yet? <Link className="cw-a" to="/arcadia">Get it here</Link>, then enter the code.</p></div></li>
+        </ol></section>
+        {ready && <section className="cg-card cg-kpis three" aria-label="Session details">
+          <div><p>Price</p><strong className="cg-n">{money(session.hourly_price || 0)}</strong><small>an hour{local(session.hourly_price) ? `, about ${local(session.hourly_price)}` : ""}</small></div>
+          <div><p>{session.promo_only ? "Free time left" : "Credit left"}</p><strong className="cg-n">{session.minutes_left != null ? fmtTime(session.minutes_left * 60) : "–"}</strong><small>at this price</small></div>
+          <div><p>When you end it</p><strong className="cg-gpu">Everything is deleted</strong><small>Your progress stays in cloud saves</small></div>
+        </section>}
+      </div>}
 
-      {enabled && (live || session?.status === "terminated") && (
-        <section className="ch-card gp-session ch-rise" style={{ "--i": 1 }} aria-live="polite">
-          {session.status !== "terminated" && (
-            <ol className="gp-steps" aria-label="Session progress">
-              {STEPS.map(([s, label], i) => <li key={s} className={i < step ? "done" : i === step ? "now" : ""}><span>{i + 1}</span>{label}</li>)}
-            </ol>
-          )}
-          {session.status !== "running" && session.status !== "terminated" && (
-            <div className="gp-setup">
-              <div className="gp-bar" role="progressbar" aria-label="Setting up" aria-valuemin={0} aria-valuemax={3} aria-valuenow={step + 1}><i style={{ width: `${(step + 1) * 30}%` }} /></div>
-              <p><b>{session.gpu}</b> in {session.location}. This usually takes 5–10 minutes, and you aren't charged until it's ready.{session.setup_detail ? <> Now: <i>{session.setup_detail}</i></> : null}</p>
-              <button className="ch-btn white" onClick={end} disabled={busy}><Square size={14} /> Cancel</button>
-            </div>
-          )}
-          {session.status === "running" && (
-            <div className="gp-ready">
-              <div className="gp-code">
-                <small>Session code</small>
-                <b>{session.join_code}</b>
-                <button className="gp-icon" onClick={copyCode} aria-label="Copy session code"><Copy size={16} /></button>
-              </div>
-              <div className="gp-ready-main">
-                <div className="gp-ready-title"><span className="ch-pill run">Ready</span> {session.original_title ? `${session.original_title} · ` : ""}{session.gpu} · {session.location}</div>
-                <div className="gp-actions">
-                  <a className="gp-play" href={session.connect_url} onClick={() => track("cta_click", { cta_name: "gamezone_launch" })}><Play size={18} /> Open in {APP_NAME}</a>
-                  <button className="ch-btn white" onClick={end} disabled={busy}><Square size={14} /> End session</button>
-                </div>
-                {session.idle_seconds_left != null && (
-                  <p className="gp-warn" role="status"><AlertTriangle size={15} /> Not connected. This session ends in about {Math.max(1, Math.ceil(session.idle_seconds_left / 60))} min unless you connect with {APP_NAME}, so it doesn't use up your credit.</p>
-                )}
-                <p className="gp-muted">{session.original_title ? `${session.original_title} starts by itself when ${APP_NAME} connects.` : `Choose Steam or Epic in ${APP_NAME} after it connects.`} No {APP_NAME} yet? <a href={ARCADIA_DOWNLOAD_URL} download>Download it</a>, then enter the code.</p>
-              </div>
-              <dl className="gp-meter">
-                <div><dt><Clock size={13} /> Time</dt><dd>{fmtTime(session.runtime_seconds || 0)}</dd></div>
-                <div><dt><Zap size={13} /> Cost so far</dt><dd>{money(session.cost || 0)}</dd></div>
-                <div><dt>Price</dt><dd>{money(session.hourly_price || 0)}/h{local(session.hourly_price) ? <small> ≈ {local(session.hourly_price)}</small> : null}</dd></div>
-                {session.minutes_left != null && <div><dt>{session.promo_only ? "Free time left" : "Credit left"}</dt><dd>about {fmtTime(session.minutes_left * 60)}</dd></div>}
-              </dl>
-            </div>
-          )}
-          {session.status === "terminated" && (
-            <div className="gp-over">
-              <b>Session ended{session.end_reason ? ` (${session.end_reason})` : ""}</b>
-              <p>{session.cost > 0 ? `Charged ${money(session.cost)} for ${fmtTime(session.runtime_seconds || 0)}.` : "You weren't charged."} The machine and everything on it has been deleted.</p>
-              <button className="gp-play" onClick={() => setSession(null)}><Gamepad2 size={18} /> Play again</button>
-            </div>
-          )}
-        </section>
-      )}
+      {enabled && over && <section className="cg-card" aria-live="polite"><JugnuMessage kind="sleep" title={session.cost > 0 ? `You played for ${fmtTime(session.runtime_seconds || 0)}` : "You weren't charged"}
+        action={<button type="button" className="cg-btn go" onClick={() => setSession(null)}>Play again</button>}>{session.cost > 0 ? `That cost ${money(session.cost)}. ` : ""}{session.end_reason ? `Reason: ${session.end_reason}. ` : ""}The machine and everything on it has been deleted.</JugnuMessage></section>}
 
-      {enabled && !live && session?.status !== "terminated" && (
-        <div className="gp-grid">
-          <section className="gp-pick ch-rise" style={{ "--i": 1 }} aria-labelledby="gp-pick-title">
-            <h2 id="gp-pick-title" className="sr-only">Machines near you</h2>
-            {original && (
-              <div className="gp-original">
-                <div><span>Gamezone Original</span><b>{original.title}</b>
-                  {original.promo_active && !original.viewer?.promo_claimed && original.viewer?.is_developer === false && <em><Gift size={14} /> First {original.promo_minutes} minutes free</em>}</div>
-                <button className="gp-icon" onClick={clearOriginal} aria-label="Play your own Steam or Epic games instead"><X size={15} /></button>
-              </div>
-            )}
-            <div className="gp-tools">
-              <label className="gp-region"><MapPin size={15} aria-hidden="true" /><span className="sr-only">Region</span>
-                <select value={country} onChange={(e) => changeCountry(e.target.value)}>{countries.map((c) => <option key={c} value={c}>{regionName(c)}</option>)}</select>
-                <ChevronDown size={15} aria-hidden="true" />
-              </label>
-              <button className="gp-icon" onClick={() => loadMachines(country)} disabled={loadingList} aria-label="Refresh machines"><RefreshCw size={16} className={loadingList ? "spin" : ""} /></button>
-              <div className="ch-seg" role="group" aria-label="Sort machines">
-                {SORTS.map(([k, l]) => <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)}>{l}</button>)}
-              </div>
-            </div>
-            {gpus.length > 1 && (
-              <div className="gp-chips" role="group" aria-label="Filter by GPU">
-                <button type="button" aria-pressed={!gpu} onClick={() => setGpu("")}>All GPUs</button>
-                {gpus.map((g) => <button key={g} type="button" aria-pressed={gpu === g} onClick={() => setGpu(g)}>{g}</button>)}
-              </div>
-            )}
-            {away && <p className="gp-note"><MapPin size={14} /> No machines in {regionName(country)} right now, so these are the nearest ones. Further away means more delay.</p>}
-
-            <div className="gp-machines" role="radiogroup" aria-label="Machines near you">
-              {loadingList && machines.length === 0 && [0, 1, 2, 3].map((k) => <span key={k} className="cv-skel" style={{ height: 132 }} />)}
-              {!loadingList && machines.length === 0 && (
-                <p className="cv-empty">{original?.runs_on ? `No machine near this region meets what ${original.title} needs (${original.runs_on}) right now. Try another region or check back soon.` : "No gaming machines are free near this region right now. Try another region or check back soon."}</p>
-              )}
-              {groups.map((m, i) => {
-                const on = m.ids.includes(offerId); const sig = signalOf(m.ping_ms);
-                return (
-                  <label key={m.ids[0]} className={on ? "gp-rig on" : "gp-rig"} style={{ "--i": i }}>
-                    <input type="radio" name="gp-rig" checked={on} onChange={() => setOfferId(m.ids[0])} />
-                    {m.recommended && <span className="gp-sticker">Best value</span>}
-                    <span className="gp-rig-top">
-                      <span className="gp-rig-gpu">{m.gpu}</span>
-                      <span className="gp-chip">{m.vram_gb} GB</span>
-                      {series(m.gpu) && <span className="gp-chip v">{series(m.gpu)}</span>}
-                    </span>
-                    <span className="gp-rig-mid">
-                      <Signal ms={m.ping_ms} />
-                      <span className={`gp-ping ${sig.tone}`}>{m.ping_ms != null ? `~${m.ping_ms} ms · ${sig.label}` : "delay unknown"}</span>
-                    </span>
-                    <span className="gp-rig-meta"><MapPin size={13} /> {m.location}<span>·</span><Cpu size={13} /> {m.cpu_cores} cores<span>·</span><MemoryStick size={13} /> {m.ram_gb} GB RAM</span>
-                    <span className="gp-rig-price"><b>{price(m.price)}</b><small>/h</small>{local(m.price) && <em>{money(m.price)}/h</em>}</span>
-                    {m.count > 1 && <span className="gp-count">{m.count} free</span>}
-                    {on && <span className="gp-selected" aria-hidden="true">Selected</span>}
-                  </label>
-                );
-              })}
-            </div>
+      {enabled && !live && !over && (
+        <div className="gz-pick">
+          <section className="cw-stack" aria-label="Machines near you">
+            {first && <JugnuLoading>Jugnu is looking for machines near you…</JugnuLoading>}
+            {original && <div className="cg-card cg-alert"><div><b>Playing {original.title}</b><p>A Gamezone Original{original.promo_active && !original.viewer?.promo_claimed && original.viewer?.is_developer === false ? <>. <Gift size={14} aria-hidden="true" /> First {original.promo_minutes} minutes free</> : ""}</p></div><button type="button" className="cg-btn" onClick={clearOriginal}><X size={15} aria-hidden="true" /> Play my own games instead</button></div>}
+            {away && machines.length > 0 && <p>No machines in {regionName(country)} right now, so these are the nearest ones. Further away means more delay.</p>}
+            {listError && !machines.length ? <div className="cg-card"><JugnuMessage kind="error" title="Couldn't load the machines" action={<button type="button" className="cg-btn" onClick={() => loadMachines(country)}>Try again</button>}>This page lost its connection. Nothing was charged.</JugnuMessage></div>
+              : !loadingList && !machines.length ? <div className="cg-card"><JugnuMessage kind="sleep" title="No gaming machines are free here" action={<button type="button" className="cg-btn" onClick={() => loadMachines(country)}>Look again</button>}>{original?.runs_on ? `No machine near this region meets what ${original.title} needs (${original.runs_on}) right now.` : "Jugnu is asleep for now."} Try another region or check back soon.</JugnuMessage></div>
+                : <div className="gz-pcs" role="group" aria-label="Choose a machine">
+                    {first && [0, 1, 2, 3, 4, 5].map((k) => <div key={k} className="cg-card cg-ph"><Skeleton h={20} w="60%" /><Skeleton h={110} /></div>)}
+                    {groups.map((m) => { const on = m.ids.includes(offerId), sig = signalOf(m.ping_ms); return (
+                      <button type="button" key={m.ids[0]} className={`gz-pc ${gpuClass(m.gpu)} ${on ? "is-live" : ""}`} aria-pressed={on} onClick={() => setOfferId(m.ids[0])}>
+                        <GpuChip gpu={m.gpu} vram={m.vram_gb} />
+                        <b>{shortGpu(m.gpu)}</b><span>{m.vram_gb} GB</span>
+                        <span>{m.location}{m.count > 1 ? `, ${m.count} free` : ""}</span>
+                        <span className="gz-sig"><Signal ms={m.ping_ms} /> {m.ping_ms != null ? `~${m.ping_ms} ms, ${sig.label}` : "delay unknown"}</span>
+                        <span>{m.cpu_cores} cores, {m.ram_gb} GB RAM</span>
+                        <span className="pr"><i className="cg-n">{price(m.price)}</i> an hour</span>
+                        {local(m.price) && <small>{money(m.price)} in credits</small>}
+                        {on ? <em>Selected</em> : m.recommended && <em className="hi">Best value</em>}
+                      </button>); })}
+                  </div>}
           </section>
 
-          <aside className="gp-side ch-rise" style={{ "--i": 2 }} aria-label="Your session">
-            <div className="ch-card gp-summary">
-              <small className="gp-label">Your rig</small>
-              {picked ? (<>
-                <b className="gp-sum-gpu">{picked.gpu}</b>
-                <span className="gp-sum-loc"><MapPin size={13} /> {picked.location}</span>
-                <div className="gp-sum-sig"><Signal ms={picked.ping_ms} /><span>{picked.ping_ms != null ? `~${picked.ping_ms} ms delay` : "Delay unknown"}</span></div>
-                <div className="gp-sum-price"><b>{price(picked.price)}</b><small>/hour</small>{local(picked.price) && <em>{money(picked.price)}/h · charged in USD</em>}</div>
-                {hours != null && <div className="gp-cover"><span style={{ width: `${Math.min(100, (hours / 10) * 100)}%` }} /><small>{hours >= 1 ? `Your credit covers about ${hours.toFixed(1)} h` : hours > 0 ? `Your credit covers about ${Math.round(hours * 60)} min` : "Add credits to play"}</small></div>}
-              </>) : <p className="cv-empty">Pick a machine.</p>}
-              <button className="gp-play" onClick={start} disabled={busy || !offerId}>
-                <Play size={18} /> {user ? `Press Play${picked ? ` · ${price(picked.price)}/h` : ""}` : "Sign in to play"}
-              </button>
-              {user && credits != null && credits < 0.5 && <Link className="gp-topup" to={storeLink({ need: Math.max(0.5, picked?.price || 0) - credits, back: "/play", what: "an hour of play" })}>Add credits first</Link>}
-            </div>
-
-            <div className="ch-card gp-next">
-              <small className="gp-label">What happens next</small>
-              <ol>
-                <li><span>1</span><div><b>We set up your machine</b><small>About 5–10 minutes. Not charged while it sets up.</small></div></li>
-                <li><span>2</span><div><b>Open in {APP_NAME}</b><small>It connects with your session code. <Link to="/arcadia">No {APP_NAME} yet?</Link></small></div></li>
-                <li><span>3</span><div><b>Sign in and play</b><small>{original ? `${original.title} starts by itself.` : "Choose Steam or Epic and play the games you own."}</small></div></li>
-              </ol>
-            </div>
-
-            <details className="ch-card gp-good">
-              <summary><ShieldCheck size={16} /> Good to know <ChevronDown size={15} className="gp-chev" /></summary>
-              <ul>
-                {original
-                  ? <li>{original.title} is downloaded onto the machine before billing starts, and starts by itself in {APP_NAME}.</li>
-                  : <li>In {APP_NAME} you choose Steam or Epic Games, and can switch between them while you play. You sign in to your own account and play games you own.</li>}
-                {original
-                  ? <li>When the session ends, the machine is deleted with everything on it, including the game's saves, unless the game saves your progress online.</li>
-                  : <li>When the session ends, the machine is deleted with everything on it, including your sign-in. Progress is kept through Steam's and Epic's cloud saves.</li>}
-                <li>Billed per minute from your credits while the machine is ready. We warn you by popup and email when your credit is running low; the session ends when it runs out.</li>
-                {local(1) && <li>Prices in your currency are approximate. Credits are charged in US dollars.</li>}
-              </ul>
-            </details>
-            <a className="gp-dl" href={ARCADIA_DOWNLOAD_URL} download><Download size={15} /> Download {APP_NAME} for Windows</a>
-          </aside>
+          <div className="gz-rail">
+            <section className="cg-card cg-pad cw-stack" aria-label="Your machine">
+              {picked ? <>
+                <div className={`lp-prev ${gpuClass(picked.gpu)}`}><GpuChip gpu={picked.gpu} vram={picked.vram_gb} /><div><b>{shortGpu(picked.gpu)}</b>{picked.location}{picked.ping_ms != null ? `, ~${picked.ping_ms} ms` : ""}</div></div>
+                {hours != null && <p className="cw-row">Your credit covers <b>{span(hours)}</b></p>}
+              </> : <p>Pick a machine to see its price.</p>}
+              {user && credits != null && credits < 0.5
+                ? <Link className="cg-btn go big" to={storeLink({ need: Math.max(0.5, picked?.price || 0) - credits, back: "/play", what: "an hour of play" })}>Add credits first</Link>
+                : <button type="button" className="cg-btn go big" onClick={start} disabled={busy || !offerId}><Play size={17} aria-hidden="true" /> {!user ? "Sign in to play" : busy ? "Starting…" : picked ? `Play for ${price(picked.price)} an hour` : "Play"}</button>}
+              <p>You need {APP_NAME} on your PC. <Link className="cw-a" to="/arcadia">Get it here</Link>.{picked && local(picked.price) ? " Prices in your currency are approximate; credits are charged in US dollars." : ""}</p>
+            </section>
+            <section className="cg-card gz-next"><ol className="cw-steps">
+              <li><div><b>We set up your machine</b><p>5 to 10 minutes, not charged</p></div></li>
+              <li><div><b>Open {APP_NAME}</b><p>It connects with your session code</p></div></li>
+              <li><div><b>{original ? `${original.title} starts by itself` : "Sign in and play"}</b><p>{original ? "It's already on the machine" : "Your own Steam or Epic games"}</p></div></li>
+            </ol></section>
+            <section className="cg-card cw-qa"><details><summary>Good to know</summary>
+              <p>You're billed per minute from your credits, only while the machine is ready. We warn you by popup and email when your credit runs low, and the session ends when it runs out.</p>
+              <p>{original ? "When the session ends, the machine is deleted with everything on it, including the game's saves, unless the game saves online." : "When the session ends, the machine is deleted with everything on it, including your sign-in. Progress is kept through Steam's and Epic's cloud saves."}</p>
+            </details></section>
+          </div>
         </div>
       )}
 
-      {session?.status === "running" && session.low_credit && !session.grace_until && !lowDismissed && (
+      {ready && session.low_credit && !session.grace_until && !lowDismissed && (
         <div className="gz-modal" role="alertdialog" aria-modal="true" aria-labelledby="gz-low-title">
-          <div className="gz-modal-box">
-            <h3 id="gz-low-title"><AlertTriangle size={18} /> Your credit is running low</h3>
+          <div className="gz-modal-box cw-stack">
+            <div className="cw-low"><Jugnu mood="zz" /><h3 id="gz-low-title">Jugnu's light is getting low</h3></div>
             <p>{session.minutes_left < 1 ? "Less than a minute" : `About ${session.minutes_left} minute${session.minutes_left === 1 ? "" : "s"}`} of play left. Your session ends when your credit runs out. We've also emailed you.</p>
-            <div className="gz-session-actions">
-              <Link className="primary-button" to="/credits" target="_blank" rel="noopener">Add credits</Link>
-              <button className="secondary-button" onClick={() => setLowDismissed(true)}>Keep playing</button>
-            </div>
+            <div className="cg-acts"><Link className="cg-btn go" to="/credits" target="_blank" rel="noopener">Add credits</Link><button type="button" className="cg-btn" onClick={() => setLowDismissed(true)}>Keep playing</button></div>
           </div>
         </div>
       )}

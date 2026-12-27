@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { api } from "@/lib/api";
 import { JugnuLoading } from "@/components/console/Jugnu";
-import { IS_PLAY } from "@/lib/site";
 import { useAuth } from "@/contexts/AuthContext";
 
 // Email sign-ups see only this until they confirm their address.
@@ -34,8 +33,7 @@ function CheckEmail({ user, logout }) {
 export default function ProtectedRoute({ children, role }) {
   const { user, loading, logout } = useAuth();
   const location = useLocation();
-  if (loading && !IS_PLAY) return <div style={{ padding: "24px clamp(16px,3vw,40px)", minHeight: "60vh" }} data-testid="loading-screen"><JugnuLoading>Jugnu is opening your page…</JugnuLoading></div>;
-  if (loading) return <div className="loading-screen" data-testid="loading-screen"><span /></div>;
+  if (loading) return <div style={{ padding: "24px clamp(16px,3vw,40px)", minHeight: "60vh" }} data-testid="loading-screen"><JugnuLoading>Jugnu is opening your page…</JugnuLoading></div>;
   if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
   if (user.email_verified === false) return <CheckEmail user={user} logout={logout} />;
   if (role) {

@@ -2,7 +2,10 @@ import { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import SEO from "@/components/SEO";
-import ArcadiaCard from "@/components/ArcadiaCard";
+import { Download } from "lucide-react";
+import { JugnuScene } from "@/components/console/Jugnu";
+import { ARCADIA_DOWNLOAD_URL } from "@/lib/gamezone";
+import { track } from "@/lib/analytics";
 import { APP_NAME, GZ_NAME } from "@/lib/site";
 import { markStep } from "@/pages/play/GzHome";
 
@@ -33,20 +36,19 @@ export default function GzArcadia() {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
   }, [hash]);
   return (
-    <div className="gza">
+    <div className="cg">
       <SEO title={`Get ${APP_NAME} · ${GZ_NAME}`} path="/arcadia"
            description={`Download ${APP_NAME} for Windows and install it step by step, including what to do when Windows SmartScreen warns you.`} />
-      <header className="gza-head">
-        <small>Step 1 of playing</small>
-        <h1>Get {APP_NAME}</h1>
-        <p>{APP_NAME} is the free Windows app that streams your {GZ_NAME} machine to your PC. Install it once; after that you only need a session code.</p>
-      </header>
+      <div className="cg-head"><h1>Get {APP_NAME}</h1><span className="cg-tag hi">Beta</span></div>
+      <div className="gz-now"><JugnuScene kind="play" fill /><div>
+        <h2>One small app, then you're in</h2>
+        <p>{APP_NAME} (formerly PG Connect) streams your {GZ_NAME} machine to your PC. Free, for Windows 10 and 11 (64-bit). {GZ_NAME} is in beta: you need a session code to connect, and it is not open to the public yet.</p>
+        <div className="cg-acts"><a className="cg-btn go" href={ARCADIA_DOWNLOAD_URL} download onClick={() => { track("cta_click", { cta_name: "pg_connect_download" }); markStep("downloaded"); }}><Download size={16} aria-hidden="true" /> Download for Windows</a></div>
+      </div></div>
 
-      <ArcadiaCard onDownload={() => markStep("downloaded")} />
-
-      <section className="gza-panel" id="install" aria-labelledby="gza-install">
-        <h2 id="gza-install">Install it, step by step</h2>
-        <ol className="gzi">
+      <section className="cg-card" id="install" aria-labelledby="gza-install">
+        <div className="cg-ch"><h2 id="gza-install">Install it, step by step</h2></div>
+        <ol className="gzi cw-how">
           <li>
             <b>Download the installer</b>
             <p>Click <i>Download for Windows</i> above to get the {APP_NAME} launcher.</p>
@@ -68,12 +70,12 @@ export default function GzArcadia() {
           <li>
             <b>Start a session and connect</b>
             <p>Go to <Link to="/play">Play</Link>, pick a machine and press Play. When the machine is ready (about 5–10 minutes), click <i>Open in {APP_NAME}</i> or open {APP_NAME} from the Start menu and type your session code. Then choose Steam or Epic Games and sign in to your own account.</p>
-            <button type="button" className="secondary-button" onClick={() => { markStep("installed"); toast.success("Marked as done on your Home checklist"); }}>I've installed {APP_NAME}</button>
+            <button type="button" className="cg-btn" onClick={() => { markStep("installed"); toast.success("Marked as done on your Home checklist"); }}>I've installed {APP_NAME}</button>
           </li>
         </ol>
       </section>
 
-      <p className="gza-note">Something not working? See <Link to="/help">Help</Link>. Windows 10/11 (64-bit) only for now; Mac and phone apps aren't available yet.</p>
+      <p>Something not working? See <Link to="/help">Help</Link>. Windows 10/11 (64-bit) only for now; Mac and phone apps aren't available yet.</p>
     </div>
   );
 }

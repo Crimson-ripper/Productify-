@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Images, Lightbulb, LayoutTemplate, Server, Trash2, ArrowRight } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import SEO from "@/components/SEO";
 import Gallery from "@/components/creator/Gallery";
+import { JugnuMessage } from "@/components/console/Jugnu";
+import { StatusDot } from "@/components/console/InstanceTable";
 import { api } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { load, update, recipeById, STYLES } from "@/lib/creator";
@@ -10,8 +12,7 @@ import { load, update, recipeById, STYLES } from "@/lib/creator";
 // Creator Studio My generations (/creator-studio/generations, and /favourites): everything in order, newest first, by type.
 // Edits, ideas and templates are kept in this browser; Lab machines come from /instances.
 const when = (iso) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const TABS = [["images", "Images", Images], ["ideas", "Prompts & ideas", Lightbulb], ["templates", "Templates", LayoutTemplate], ["machines", "Lab machines", Server]];
-const PILL = { running: "run", paused: "wait", terminated: "off", failed: "bad" };
+const TABS = [["images", "Pictures"], ["ideas", "Prompts"], ["templates", "Templates"], ["machines", "Lab machines"]];
 
 export default function CsOutputs({ initial = "all" }) {
   const { user } = useAuth();
@@ -28,48 +29,24 @@ export default function CsOutputs({ initial = "all" }) {
   const count = { images: s.images.length, ideas: s.ideas.length, templates: s.templates.length, machines: s.machines.length };
 
   return (
-    <div className="cs csx">
+    <div className="cg">
       <SEO title="My generations · Creator Studio · Productify" path="/creator-studio/generations" description="Your Creator Studio images, prompts, templates and Lab machines, in order." />
-      <header className="cs-page-head">
-        <span className="ch-eyebrow"><i aria-hidden="true" /> {initial === "fav" ? "Favourites" : "My generations"}</span>
-        <h1><Images size={26} aria-hidden="true" /> {initial === "fav" ? "Your favourites" : "Everything you made, in order"}</h1>
-        <p>Newest first. Edits, ideas and templates are kept in this browser; files you make on a Lab machine stay in its <code>~/outputs</code> folder until you stop it, so download them first.</p>
-      </header>
+      <div className="cg-head"><h1>{initial === "fav" ? "My favourites" : "My generations"}</h1>
+        {initial !== "fav" && <span className="cg-seg" role="group" aria-label="Type">{TABS.map(([k, l]) => <button type="button" key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}{count[k] ? ` ${count[k]}` : ""}</button>)}</span>}</div>
+      <p className="cw-lead">Kept in this browser, newest first. Files you make on a Lab machine stay in its <code>~/outputs</code> folder until you stop it, so download them first.</p>
 
-      <div className="cs-otabs" role="tablist">
-        {TABS.map(([k, l, I]) => <button type="button" role="tab" key={k} aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}><I size={16} /> {l}<b>{count[k]}</b></button>)}
-      </div>
-
-      {tab === "images" && <Gallery store={s} setStore={setS} toolbar initial={initial} />}
-
-      {tab === "ideas" && (s.ideas.length === 0
-        ? <Empty text="No saved ideas or prompts yet. Write one in the Studio and press Save." />
-        : <ul className="cs-list">{s.ideas.map((x) => (
-            <li key={x.id}><span className={`cs-kind ${x.kind}`}>{x.kind}</span>
-              <p>{x.text}<small>{STYLES.find((y) => y.id === x.style)?.name} · {x.ratio} · {when(x.at)}</small></p>
-              <Link className="cs-ghost" to="/creator-studio/lab" state={{ prompt: x.text, style: x.style, ratio: x.ratio }}>Run in Lab <ArrowRight size={14} /></Link>
-              <button type="button" className="cs-icon" aria-label="Delete" onClick={() => del("ideas", x.id)}><Trash2 size={15} /></button></li>))}</ul>)}
-
-      {tab === "templates" && (s.templates.length === 0
-        ? <Empty text="No templates yet. Build one in the Lab." link="/creator-studio/lab" />
-        : <ul className="cs-list">{s.templates.map((x) => (
-            <li key={x.id}><span className="cs-kind tpl">{recipeById(x.recipe).kind}</span>
-              <p><b>{x.name}</b> · {recipeById(x.recipe).name}<small>{x.prompt ? `“${x.prompt.slice(0, 90)}”` : "No prompt"} · {when(x.at)}</small></p>
-              <Link className="cs-ghost" to="/creator-studio/lab" state={{ prompt: x.prompt, style: x.style, ratio: x.ratio }}>Open in Lab <ArrowRight size={14} /></Link>
-              <button type="button" className="cs-icon" aria-label="Delete" onClick={() => del("templates", x.id)}><Trash2 size={15} /></button></li>))}</ul>)}
-
-      {tab === "machines" && (s.machines.length === 0
-        ? <Empty text="No Lab machines yet. Rent one from the Lab to run a template." link="/creator-studio/lab" />
-        : <ul className="cs-list">{s.machines.map((m) => { const i = inst[m.id]; return (
-            <li key={m.id}><span className={`ch-pill ${PILL[i?.status] || "off"}`}>{i?.status || "—"}</span>
-              <p><b>{m.template}</b> · {m.recipe}<small>{i?.gpu || ""} {when(m.at)}</small></p>
-              <Link className="cs-ghost" to={`/instances/${m.id}`}>Open terminal <ArrowRight size={14} /></Link>
-              <button type="button" className="cs-icon" aria-label="Remove from list" onClick={() => del("machines", m.id)}><Trash2 size={15} /></button></li>); })}</ul>)}
-
+      {tab === "images" && <Gallery key={initial} store={s} setStore={setS} toolbar={initial !== "fav"} initial={initial} />}
+      {tab === "ideas" && <List rows={s.ideas} kind="draw" title="No saved prompts yet" text="Write one in the studio and press Save prompt." to="/creator-studio" go="Write a prompt"
+        row={(x) => <><div><b>{x.text}</b><small>{[STYLES.find((y) => y.id === x.style)?.name, x.ratio, when(x.at)].filter(Boolean).join(", ")}</small></div><Link className="cg-btn sm" to="/creator-studio/lab" state={{ prompt: x.text, style: "none", ratio: x.ratio }}>Run in Lab</Link></>} del={(id) => del("ideas", id)} />}
+      {tab === "templates" && <List rows={s.templates} kind="sleep" title="No templates yet" text="Save a template in the Lab to reuse it later." to="/creator-studio/lab" go="Open the Lab"
+        row={(x) => <><div><b>{x.name}</b><small>{recipeById(x.recipe).name}, {when(x.at)}{x.prompt ? `. ${x.prompt.slice(0, 90)}` : ""}</small></div><Link className="cg-btn sm" to="/creator-studio/lab" state={{ prompt: x.prompt, style: x.style, ratio: x.ratio, recipe: x.recipe }}>Open in Lab</Link></>} del={(id) => del("templates", id)} />}
+      {tab === "machines" && <List rows={s.machines} kind="sleep" title="No Lab machines yet" text="Machines you rent in the Lab are listed here." to="/creator-studio/lab" go="Open the Lab"
+        row={(m) => { const i = inst[m.id]; return <><div><b>{m.template}</b><small>{[m.recipe, i?.gpu, when(m.at)].filter(Boolean).join(", ")}</small></div>{i && <StatusDot status={i.status} />}<Link className="cg-btn sm" to={`/instances/${m.id}`}>Open</Link></>; }} del={(id) => del("machines", id)} />}
     </div>
   );
 }
 
-function Empty({ text, link }) {
-  return <div className="cs-empty"><Images size={22} /><p>{text}</p>{link && <Link to={link} className="cs-ghost">Go to the Lab <ArrowRight size={14} /></Link>}</div>;
+function List({ rows, row, del, kind, title, text, to, go }) {
+  return <section className="cg-card">{!rows.length ? <JugnuMessage kind={kind} title={title} action={<Link className="cg-btn go" to={to}>{go}</Link>}>{text}</JugnuMessage>
+    : <ul className="cw-list">{rows.map((x) => <li key={x.id}>{row(x)}<button type="button" className="cg-btn sm cw-sq" aria-label="Remove from this list" onClick={() => del(x.id)}><Trash2 size={15} /></button></li>)}</ul>}</section>;
 }
