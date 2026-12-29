@@ -16,6 +16,32 @@ t0=$(date +%s); log() { echo "== $* [$(( $(date +%s)-t0 ))s]"; }
 log "MACHINE"
 grep -m1 "model name" /proc/cpuinfo; nproc; nvidia-smi --query-gpu=name,driver_version --format=csv,noheader; lsb_release -ds
 
+# Big files download in the background while packages install (2026-12-29). fetch writes to .part first, so
+# a half file is never used; ready waits for one file and, if its download failed, tries once more itself.
+DL=/tmp/dl; mkdir -p $DL
+fetch() { # fetch <name> <url>
+  local i; for i in 1 2 3; do
+    curl -fsSL --connect-timeout 20 --speed-limit 10000 --speed-time 60 -o "$DL/$1.part" "$2" && mv "$DL/$1.part" "$DL/$1" && return 0
+    sleep 5
+  done; return 1; }
+ready() { # ready <name> <background pid> <function that downloads it>
+  wait "$2" 2>/dev/null; [ -s "$DL/$1" ] || "$3"; [ -s "$DL/$1" ]; }
+latest() { curl -fsSL "https://api.github.com/repos/$1/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1; }
+dl_driver() { fetch nv580.run "https://us.download.nvidia.com/tesla/580.105.08/NVIDIA-Linux-x86_64-580.105.08.run"; }
+# Stable release; the 2026.1123 pre-release was pulled (404).
+dl_sunshine() { fetch sunshine.deb "https://github.com/SunshineStream/Sunshine/releases/download/v2026.914.233613/sunshine_2026.914.233613-1%2Bubuntu22.04_amd64.deb"; }
+dl_heroic() { local v; v=$(latest Heroic-Games-Launcher/HeroicGamesLauncher); v=${v#v}; [ -n "$v" ] || return 1; echo "$v" > $DL/heroic.version
+  fetch heroic.AppImage "https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/releases/download/v$v/Heroic-$v-linux-x86_64.AppImage"; }
+# The archive is only kept when it matches its SHA-512.
+dl_proton() { local g u; g=$(latest GloriousEggroll/proton-ge-custom); [ -n "$g" ] || return 1; echo "$g" > $DL/proton.version
+  u="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$g/$g-x86_64"
+  fetch proton.sha512 "$u.sha512sum" && fetch proton.unchecked "$u.tar.gz" || return 1
+  echo "$(awk '{print $1; exit}' $DL/proton.sha512)  $DL/proton.unchecked" | sha512sum -c - >/dev/null 2>&1 && mv $DL/proton.unchecked $DL/proton.tar.gz || { rm -f $DL/proton.unchecked; return 1; }; }
+dl_driver & P_DRIVER=$!
+dl_sunshine & P_SUNSHINE=$!
+dl_heroic & P_HEROIC=$!
+dl_proton & P_PROTON=$!
+
 log "PACKAGES"
 dpkg --add-architecture i386
 $A update >/dev/null 2>&1
@@ -30,7 +56,8 @@ $A install libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libgtk-3-0 libgbm1 li
 
 log "NVIDIA 580 DRIVER"
 # The E2E image ships a compute-only 570 driver: no X driver, and its CUDA is too old for Sunshine.
-cd /tmp && wget -q -O nv580.run "https://us.download.nvidia.com/tesla/580.105.08/NVIDIA-Linux-x86_64-580.105.08.run"
+ready nv580.run $P_DRIVER dl_driver && log "driver downloaded" || echo "driver download failed"
+cd $DL
 rmmod nvidia_drm nvidia_uvm nvidia_modeset nvidia 2>/dev/null
 sh nv580.run --silent --no-questions --kernel-module-type=open --install-libglvnd --no-nouveau-check > /tmp/nvinst.log 2>&1
 echo "driver install rc=$?"
@@ -50,9 +77,8 @@ echo 'KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="
 for t in xterm gnome-terminal konsole xfce4-terminal lxterminal; do [ -x /usr/bin/$t ] && chmod o-x /usr/bin/$t; done
 
 log "SUNSHINE"
-# Stable release; the 2026.1123 pre-release was pulled (404).
-wget -q -O /tmp/sunshine.deb "https://github.com/SunshineStream/Sunshine/releases/download/v2026.914.233613/sunshine_2026.914.233613-1%2Bubuntu22.04_amd64.deb"
-$A install /tmp/sunshine.deb > /tmp/apt2.log 2>&1; echo "sunshine rc=$? $(sunshine --version 2>&1 | grep -o 'version: [0-9.]*' | head -1)"
+ready sunshine.deb $P_SUNSHINE dl_sunshine || echo "sunshine download failed"
+$A install $DL/sunshine.deb > /tmp/apt2.log 2>&1; echo "sunshine rc=$? $(sunshine --version 2>&1 | grep -o 'version: [0-9.]*' | head -1)"
 
 log "STEAM"
 echo steam steam/question select "I AGREE" | debconf-set-selections
@@ -61,18 +87,15 @@ $A install steam-installer > /tmp/apt3.log 2>&1 || $A install steam > /tmp/apt3.
 echo "steam rc=$? $(ls /usr/games/steam 2>&1)"
 
 log "HEROIC (Epic)"
-HV=$(curl -fsSL https://api.github.com/repos/Heroic-Games-Launcher/HeroicGamesLauncher/releases/latest | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1)
-mkdir -p /opt/heroic && curl -fsSL -o /opt/heroic/Heroic.AppImage \
-  "https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/releases/download/v${HV}/Heroic-${HV}-linux-x86_64.AppImage" \
-  && chmod 755 /opt/heroic/Heroic.AppImage && echo "heroic $HV" || echo "heroic download failed"
+mkdir -p /opt/heroic
+ready heroic.AppImage $P_HEROIC dl_heroic && install -m 755 $DL/heroic.AppImage /opt/heroic/Heroic.AppImage \
+  && echo "heroic $(cat $DL/heroic.version)" || echo "heroic download failed"
 # GE-Proton as Heroic's Proton (2026-12-16): Genshin Impact crashed in d3d11 under the Proton-CachyOS build
 # Heroic picks on its own. Checked against its SHA-512; gamezone-session makes it Heroic's default.
-GE=$(curl -fsSL https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
 PT=/home/$PLAYER/.config/heroic/tools/proton; install -d -o $PLAYER -g $PLAYER /home/$PLAYER/.config /home/$PLAYER/.config/heroic /home/$PLAYER/.config/heroic/tools $PT
-( cd /tmp && curl -fsSL -o "$GE-x86_64.tar.gz" "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$GE/$GE-x86_64.tar.gz" \
-  && curl -fsSL -o "$GE-x86_64.sha512sum" "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$GE/$GE-x86_64.sha512sum" \
-  && sha512sum -c "$GE-x86_64.sha512sum" >/dev/null && sudo -u $PLAYER tar -xzf "$GE-x86_64.tar.gz" -C $PT && echo "ge-proton $GE" ) || echo "ge-proton download failed"
-rm -f /tmp/GE-Proton*
+ready proton.tar.gz $P_PROTON dl_proton && chmod 755 $DL && chmod 644 $DL/proton.tar.gz \
+  && sudo -u $PLAYER tar -xzf $DL/proton.tar.gz -C $PT && echo "ge-proton $(cat $DL/proton.version)" || echo "ge-proton download failed"
+rm -rf /tmp/dl
 
 log "SSH: keys only"
 # Bots try root passwords within minutes of a VM getting a public IP (314 tries on the E2E T4, 2026-12-16).
@@ -278,12 +301,23 @@ systemctl daemon-reload
 systemctl enable gamezone-sshkeys gamezone-firstboot gamezone-kiosk >/dev/null 2>&1
 
 log "STEAM CLIENT PRE-UPDATE (so players don't wait on 'Updating Steam')"
+# With no login session here, Steam updates itself (~90 s) and then exits without ever starting
+# steamwebhelper, so waiting only for that window idled until the 15-minute limit (found 2026-12-29).
+# Finished = Steam has exited, or its window process is up.
 runuser -u $PLAYER -- env HOME=/home/$PLAYER bash -c '
-  cd ~; xvfb-run -a /usr/games/steam -silent -no-browser > /tmp/steam-preupdate.log 2>&1 &
-  for i in $(seq 1 180); do pgrep -u "$(id -u)" -x steamwebhelper >/dev/null && { sleep 20; break; }; sleep 5; done
-  /usr/games/steam -shutdown >/dev/null 2>&1; sleep 15
+  cd ~; xvfb-run -a /usr/games/steam -silent -no-browser > /tmp/steam-preupdate.log 2>&1 & S=$!
+  for i in $(seq 1 300); do
+    kill -0 $S 2>/dev/null || { echo "steam exited"; break; }
+    pgrep -u "$(id -u)" -x steamwebhelper >/dev/null && { sleep 20; echo "steam is up"; break; }
+    sleep 3
+  done
+  if kill -0 $S 2>/dev/null; then /usr/games/steam -shutdown >/dev/null 2>&1; sleep 15; fi
   for n in steamwebhelper steam reaper Xvfb; do pkill -u "$(id -u)" -x "$n" >/dev/null 2>&1; done'
-ls /home/$PLAYER/.steam/debian-installation/ubuntu12_32/steamui.so >/dev/null 2>&1 && echo STEAM_CLIENT_READY || echo STEAM_CLIENT_MISSING
+SD=/home/$PLAYER/.steam/debian-installation
+# Complete = in its last start Steam verified its files and had nothing left to download or unpack.
+LAST=$(awk '/Startup - updater/{x=""} {x=x $0 "\n"} END{printf "%s", x}' $SD/logs/bootstrap_log.txt 2>/dev/null)
+[ -s $SD/ubuntu12_32/steamui.so ] && grep -q "Verification complete" <<<"$LAST" && ! grep -qE "Downloading update|Extracting package" <<<"$LAST" \
+  && echo STEAM_CLIENT_READY || echo "STEAM_CLIENT_MISSING (players will see Updating Steam)"
 
 log "FIRST BOOT + KIOSK (test on this VM)"
 systemctl start gamezone-firstboot && systemctl start gamezone-kiosk
