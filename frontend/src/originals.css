@@ -7,7 +7,7 @@ html .cx-gpu.cx-light .cx-main .og h3{margin:0!important;font:600 15px/1.45 var(
 .og-free{justify-self:start;border-radius:6px;padding:2px 9px;background:#c8f04c;color:#11160a;font-size:13px;font-weight:500}
 .og-free.web{background:#ece7ff;color:#5b3fd6}
 /* featured */
-.og-feat{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);border-radius:16px;overflow:hidden;background:#14210e;color:#f3f7ec;min-height:360px}.og-feat .art{position:relative;min-height:100%}.og-feat .art>*{position:absolute;inset:0}
+.og-feat{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);border-radius:16px;overflow:hidden;background:#14210e;color:#f3f7ec}.og-feat .art{position:relative;aspect-ratio:460/215;min-height:100%}.og-feat .art>*{position:absolute;inset:0}
 .og-feat .tx{padding:28px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:10px}html .cx-gpu.cx-light .cx-main .og-feat h2{font-size:clamp(28px,3vw,40px)!important;line-height:1.05!important;letter-spacing:-.03em!important;color:#fff!important;overflow-wrap:anywhere}
 .og .og-feat p{color:#c3ceb7;font-size:16px}.og .og-feat .by{color:#c3ceb7}.og .og-feat .by:is(a):hover{color:#fff}.og-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}.og-feat .cg-btn.ghost{background:none}
 .og :is(.og-feat,.og-up) :focus-visible{outline-color:#c8f04c}
@@ -45,9 +45,11 @@ html .cx-gpu.cx-light .cx-main .og-gp h1{margin:0!important;font:600 32px/1.12 v
 .og-sw{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.og-sw button{width:38px;height:38px;border-radius:10px;border:2px solid transparent;padding:0;box-shadow:inset 0 0 0 1px rgba(20,33,14,.2);cursor:pointer}.og-sw button[aria-pressed=true]{border-color:#121a0d;box-shadow:inset 0 0 0 2px #fff}.og-stick{position:sticky;top:73px}
 .og-note{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border-radius:12px;padding:14px 18px;background:#ffe6a6;color:#3f3208}.og-note>div{flex:1 1 240px;overflow-wrap:anywhere}.og-note b{font-weight:600}
 .og-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}:is(.og-two,.og-ed) .og-page .hd{grid-template-columns:auto minmax(0,1fr)}:is(.og-two,.og-ed) .og-page .nums{grid-column:1/-1;margin-top:10px}.og-case{display:grid;gap:16px;padding-bottom:26px;border-bottom:1px solid rgba(20,33,14,.12)}.og-case:last-child{border:0}
-@media(max-width:1080px){.og-ed,.og-gp{grid-template-columns:minmax(0,1fr)}.og-stick{position:static}.og-feat{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}}
-@media(max-width:820px){.og.cg{gap:22px}.og-feat,.og-pin,.og-up,.og-two{grid-template-columns:minmax(0,1fr)}.og-feat{min-height:0}.og-feat .art{min-height:0;aspect-ratio:460/215}.og-feat .tx{padding:20px}.og-slide{grid-auto-columns:76%}.og-sh .arr{display:none}.og-up .jscene{min-height:0;height:auto}
+@media(max-width:1080px){.og-ed,.og-gp{grid-template-columns:minmax(0,1fr)}.og-stick{position:static}.og-feat{grid-template-columns:minmax(0,1fr)}.og-feat .art{min-height:0}}
+@media(max-width:820px){.og.cg{gap:22px}.og-feat,.og-pin,.og-up,.og-two{grid-template-columns:minmax(0,1fr)}.og-feat .tx{padding:20px}.og-slide{grid-auto-columns:76%}.og-sh .arr{display:none}.og-up .jscene{min-height:0;height:auto}
   .og-page .hd,:is(.og-two,.og-ed) .og-page .hd{grid-template-columns:minmax(0,1fr);padding:0 16px 18px}.og-page .og-ava{width:84px;height:84px}html .cx-gpu.cx-light .cx-main .og-page :is(h1,h3){margin-top:6px!important}.og-page .nums{gap:20px}.og-who{grid-template-columns:60px minmax(0,1fr)}.og-who .cg-btn{grid-column:1/-1}.og-sw button{width:44px;height:44px}.og .cg-btn{min-height:44px}.og .cw-in{font-size:16px;min-height:44px}.og .cw-sel{flex:1 1 130px}}
 @media(prefers-reduced-motion:reduce){.og-gm .cv img{transition:none}.og-gm:hover .cv img{transform:none}}
 /* phones: cover, then price and Play, then the rest */
 @media(max-width:1080px){.og-gp>.og-stack{display:contents}.og-gp .shot{order:-2}.og-gp .og-buy{order:-1}}
+/* laptops: smaller text beside the large picture, so the whole cover fits (covers often carry the game's title) */
+@media(min-width:1081px) and (max-width:1440px){.og-feat .tx{padding:16px 20px;gap:7px}html .cx-gpu.cx-light .cx-main .og-feat h2{font-size:25px!important}.og .og-feat p{font-size:14px}.og-feat .og-row{gap:8px;margin-top:4px}.og-feat .cg-btn.big{min-height:38px;padding:0 13px;font-size:14px}}
