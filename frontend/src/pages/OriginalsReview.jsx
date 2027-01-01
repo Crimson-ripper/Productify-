@@ -6,7 +6,7 @@ import { api, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { GZ_NAME } from "@/lib/site";
 import { toast } from "sonner";
-import { originalMedia } from "@/pages/Originals";
+import { originalMedia } from "@/components/originals/Bits";
 import { DEFAULT_REQ, ReqFields, ScanResult, gb } from "@/pages/OriginalsStudio";
 
 // Admin review of Gamezone Originals (2026-12-05): see the uploaded files, test the game on a machine,

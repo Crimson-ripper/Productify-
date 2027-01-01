@@ -6,7 +6,7 @@ import { API, api, money, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { GZ_NAME } from "@/lib/site";
 import { toast } from "sonner";
-import { originalMedia } from "@/pages/Originals";
+import { originalMedia } from "@/components/originals/Bits";
 
 // Developers upload and manage their Gamezone Originals here; admins also review the queue.
 const STATUS = {
@@ -19,7 +19,7 @@ const STATUS = {
 export const gb = (n) => `${(n / 1024 ** 3).toFixed(2)} GB`;
 const settingsShare = (rules) => `${rules.play_share_pct ?? 0.1}%`;
 
-function putFile(url, file, contentType, onProgress) {
+export function putFile(url, file, contentType, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
@@ -758,6 +758,7 @@ export default function OriginalsStudio() {
               <button className="primary-button gzo-new" onClick={() => setCreating(true)}><Upload size={15} /> Add a game</button>
             )}
 
+            {data.games.length > 0 && <p><Link to="/originals/my-page">Edit my creator page</Link></p>}
             {data.games.map((g) => (
               <section key={g.id} className="gzg-box gzo-game">
                 <button className="gzo-game-head" onClick={() => setOpen(open === g.id ? null : g.id)} aria-expanded={open === g.id}>

@@ -5,6 +5,7 @@ from fastapi import FastAPI, APIRouter, HTTPException, Header, Cookie, Request, 
 from fastapi.responses import Response as FastAPIResponse, PlainTextResponse, FileResponse, RedirectResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo.errors import DuplicateKeyError
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
@@ -5006,7 +5007,7 @@ def _media_name(key: Optional[str]) -> Optional[str]:
     return key.rsplit("/", 1)[-1] if key else None
 
 
-def _original_public(g: dict) -> dict:
+def _original_public(g: dict, creator: Optional[dict] = None) -> dict:
     out = {k: g.get(k) for k in ("id", "slug", "title", "tagline", "description", "genre", "tags", "developer_name",
                                  "promo_minutes", "monetized", "status", "approved_at")}
     out["likes"], out["dislikes"] = int(g.get("likes") or 0), int(g.get("dislikes") or 0)
@@ -5019,6 +5020,8 @@ def _original_public(g: dict) -> dict:
     out["promo_active"] = bool(g.get("promo_minutes")) and float(g.get("promo_balance") or 0) >= 0.05
     out["machine_req"] = g.get("machine_req")
     out["runs_on"] = gzo.describe(g.get("machine_req"))
+    if creator:  # the public name on the creator page replaces the account's name
+        out["developer_name"], out["creator"] = creator["name"], creator["slug"]
     return out
 
 
@@ -5089,7 +5092,259 @@ async def originals_list(sort: str = "top", q: str = ""):
         games.sort(key=lambda g: float(g.get("play_seconds") or 0), reverse=True)
     else:
         games.sort(key=_top_score, reverse=True)
-    return {"games": [_original_public(g) for g in games]}
+    creators = await _creators_of(games)
+    featured = (await db.originals_settings.find_one({"id": "main"}, {"_id": 0}) or {}).get("featured_id")
+    return {"games": [_original_public(g, creators.get(g.get("developer_id"))) for g in games],
+            "featured": featured if any(g["id"] == featured for g in games) else None}
+
+
+# ---- Creator pages (2027-01-01): every developer with a live game has a public page (/originals/creators/<slug>).
+# It starts with the name their games already show; each change they send waits for an admin.
+
+CREATOR_FIELDS = ("name", "bio", "links", "color", "banner", "avatar_key", "banner_key", "pin")
+
+
+class CreatorPageInput(BaseModel):
+    name: str = Field(min_length=2, max_length=40)
+    bio: str = Field("", max_length=180)
+    links: List[str] = Field(default_factory=list, max_length=2)
+    color: str = Field(pattern="^#[0-9a-f]{6}$")
+    banner: str = Field(max_length=40)  # a pattern, "picture" or "game:<id>"
+    avatar_key: Optional[str] = Field(None, max_length=200)
+    banner_key: Optional[str] = Field(None, max_length=200)
+    pin: Optional[str] = Field(None, max_length=40)
+
+
+class CreatorUploadInput(BaseModel):
+    size: int = Field(gt=0)
+    content_type: str = Field(max_length=60)
+
+
+class CreatorReviewInput(BaseModel):
+    action: str = Field(pattern="^(approve|reject)$")
+    notes: str = Field("", max_length=500)
+    submitted_at: str = Field(max_length=40)  # the version the admin looked at
+
+
+class OriginalFeaturedInput(BaseModel):
+    original_id: Optional[str] = Field(None, max_length=40)  # None: pick the best rated by itself
+
+
+async def _creator_for(user_id: str, name: str) -> dict:
+    c = await db.original_creators.find_one({"user_id": user_id}, {"_id": 0})
+    if c:
+        return c
+    name = " ".join((name or "").split())[:40] or "Developer"
+    color, banner = gzo.creator_look(user_id)
+    base = slug = gzo.slugify(name)
+    for n in range(2, 200):
+        if not await db.original_creators.find_one({"slug": slug}, {"_id": 0, "id": 1}):
+            doc = {"id": f"cr-{uuid.uuid4().hex[:12]}", "user_id": user_id, "slug": slug, "name": name, "bio": "", "links": [],
+                   "color": color, "banner": banner, "avatar_key": None, "banner_key": None, "pin": None, "pending": None,
+                   "pending_status": None, "created_at": datetime.now(timezone.utc).isoformat()}
+            try:
+                await db.original_creators.insert_one(dict(doc))
+                return doc
+            except DuplicateKeyError:  # two requests at once: theirs may be this user's page, or just the same slug
+                c = await db.original_creators.find_one({"user_id": user_id}, {"_id": 0})
+                if c:
+                    return c
+        slug = f"{base}-{n}"
+    raise HTTPException(503, "Couldn't create the creator page. Try again.")
+
+
+async def _creators_of(games: list) -> dict:
+    """user id -> creator page, for the developers of these games."""
+    names = {g["developer_id"]: g.get("developer_name") for g in games if g.get("developer_id")}
+    found = await db.original_creators.find({"user_id": {"$in": list(names)}}, {"_id": 0}).to_list(1000)
+    out = {c["user_id"]: c for c in found}
+    for uid, name in names.items():
+        if uid not in out:
+            out[uid] = await _creator_for(uid, name)
+    return out
+
+
+def _creator_look(c: dict, games: list) -> dict:
+    """What a page shows. A banner or a pick that points at a game that isn't live any more is dropped."""
+    live = {g["id"]: g for g in games if g.get("status") == "approved"}
+    banner = c.get("banner") or "stars"
+    if banner.startswith("game:") and not (live.get(banner[5:]) or {}).get("cover_key") or banner == "picture" and not c.get("banner_key"):
+        banner = "stars"
+    return {"name": c["name"], "bio": c.get("bio") or "", "links": c.get("links") or [], "color": c["color"], "banner": banner,
+            "avatar": _media_name(c.get("avatar_key")), "banner_image": _media_name(c.get("banner_key")) if banner == "picture" else None,
+            "pin": c.get("pin") if c.get("pin") in live else None}
+
+
+def _creator_public(c: dict, games: list) -> dict:
+    live = [g for g in games if g.get("status") == "approved"]
+    likes, dislikes = (sum(int(g.get(k) or 0) for g in live) for k in ("likes", "dislikes"))
+    return {"id": c["id"], "slug": c["slug"], **_creator_look(c, live), "games": [_original_public(g, c) for g in live],
+            "play_hours": round(sum(float(g.get("play_seconds") or 0) for g in live) / 3600, 1),
+            "liked": round(100 * likes / (likes + dislikes)) if likes + dislikes else None,
+            "since": min((g.get("approved_at") or "" for g in live), default="") or None}
+
+
+@api.get("/originals/creators")
+async def originals_creators():
+    games = await db.originals.find({"status": "approved"}, {"_id": 0}).to_list(500)
+    creators = await _creators_of(games)
+    rows = [_creator_public(c, [g for g in games if g.get("developer_id") == uid]) for uid, c in creators.items()]
+    return {"creators": sorted(rows, key=lambda c: (-len(c["games"]), -c["play_hours"], c["name"].lower()))}
+
+
+@api.get("/originals/creators/{slug}")
+async def originals_creator(slug: str):
+    c = await db.original_creators.find_one({"slug": slug}, {"_id": 0})
+    games = await db.originals.find({"developer_id": c["user_id"], "status": "approved"}, {"_id": 0}).to_list(200) if c else []
+    if not games:
+        raise HTTPException(404, "Creator not found")
+    return {"creator": _creator_public(c, sorted(games, key=lambda g: g.get("approved_at") or "", reverse=True))}
+
+
+@api.get("/originals/creators/{creator_id}/media/{name}")
+async def originals_creator_media(creator_id: str, name: str):
+    if not re.fullmatch(r"[a-f0-9]{16}\.(jpg|png|webp)", name):
+        raise HTTPException(404, "Not found")
+    c = await db.original_creators.find_one({"id": creator_id}, {"_id": 0}) or {}
+    p = c.get("pending") or {}
+    key = next((k for k in (c.get("avatar_key"), c.get("banner_key"), p.get("avatar_key"), p.get("banner_key")) if k and k.endswith("/" + name)), None)
+    url = generate_r2_presigned_download(key, expires_in=3600, bucket=ORIGINALS_BUCKET) if key else None
+    if not url:
+        raise HTTPException(404, "Not found")
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=1800"})
+
+
+async def _my_creator(user: dict) -> tuple:
+    games = await db.originals.find({"developer_id": user["id"]}, {"_id": 0}).to_list(200)
+    games = [g for g in games if g.get("status") != "removed"]
+    return (await _creator_for(user["id"], games[0].get("developer_name") or user.get("name")) if games else None), games
+
+
+def _creator_owner_view(c: Optional[dict], games: list) -> dict:
+    if not c:
+        return {"page": None}
+    edit = {**{k: c.get(k) for k in CREATOR_FIELDS}, **(c.get("pending") or {})}
+    return {"page": {"id": c["id"], "slug": c["slug"], "live": any(g.get("status") == "approved" for g in games),
+                     "edit": edit, "pending_status": c.get("pending_status"), "review_notes": c.get("review_notes") or ""},
+            "public": _creator_public(c, games)}
+
+
+@api.get("/originals/studio/page")
+async def originals_my_page(user=Depends(current_user)):
+    return _creator_owner_view(*await _my_creator(user))
+
+
+@api.post("/originals/studio/page/upload")
+async def originals_page_upload(data: CreatorUploadInput, user=Depends(current_user)):
+    c, _ = await _my_creator(user)
+    if not c:
+        raise HTTPException(409, "Add a game first. Then you can set up your creator page.")
+    ext = gzo.IMAGE_TYPES.get(data.content_type)
+    if not ext:
+        raise HTTPException(400, "Images must be JPG, PNG or WebP.")
+    if data.size > gzo.MAX_IMAGE_BYTES:
+        raise HTTPException(413, f"Images can be up to {gzo.MAX_IMAGE_BYTES // 1024 ** 2} MB.")
+    key = f"originals/creators/{c['id']}/{uuid.uuid4().hex[:16]}.{ext}"
+    url = generate_r2_presigned_upload(key, data.content_type, expires_in=3600, bucket=ORIGINALS_BUCKET)
+    if not url:
+        raise HTTPException(503, "Uploads aren't available right now. Try again later.")
+    return {"upload_url": url, "key": key, "content_type": data.content_type}
+
+
+@api.put("/originals/studio/page")
+async def originals_page_send(data: CreatorPageInput, user=Depends(current_user)):
+    """Send a new version of the page for approval. Players keep seeing the current one meanwhile."""
+    c, games = await _my_creator(user)
+    if not c:
+        raise HTTPException(409, "Add a game first. Then you can set up your creator page.")
+    new = data.model_dump()
+    new["name"], new["bio"] = " ".join(data.name.split()), data.bio.strip()
+    if len(new["name"]) < 2:
+        raise HTTPException(400, "Your page needs a name.")
+    try:
+        new["links"] = [gzo.clean_link(x) for x in data.links if x.strip()]
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    live = {g["id"]: g for g in games if g.get("status") == "approved"}
+    if new["pin"] and new["pin"] not in live:
+        raise HTTPException(400, "Your pick must be one of your live games.")
+    if data.banner.startswith("game:"):
+        if not (live.get(data.banner[5:]) or {}).get("cover_key"):
+            raise HTTPException(400, "That banner must come from one of your live games.")
+    elif data.banner not in (*gzo.CREATOR_PATTERNS, "picture"):
+        raise HTTPException(400, "Choose a banner from the list.")
+    if data.banner == "picture" and not data.banner_key:
+        raise HTTPException(400, "Upload a banner picture first.")
+    known = {c.get("avatar_key"), c.get("banner_key"), *((c.get("pending") or {}).get(k) for k in ("avatar_key", "banner_key"))}
+    for k in ("avatar_key", "banner_key"):
+        key = new[k] = new[k] or None
+        if not key or key in known:
+            continue
+        if not re.fullmatch(rf"originals/creators/{re.escape(c['id'])}/[a-f0-9]{{16}}\.(jpg|png|webp)", key):
+            raise HTTPException(400, "That picture doesn't belong to this page.")
+        try:
+            size = await asyncio.to_thread(_r2_size, key)
+        except Exception:
+            raise HTTPException(409, "The picture hasn't arrived yet. Upload it again.")
+        if size > gzo.MAX_IMAGE_BYTES:
+            raise HTTPException(413, f"Images can be up to {gzo.MAX_IMAGE_BYTES // 1024 ** 2} MB.")
+    await db.original_creators.update_one({"id": c["id"]}, {"$set": {
+        "pending": new, "pending_status": "waiting", "submitted_at": datetime.now(timezone.utc).isoformat(), "review_notes": ""}})
+    return _creator_owner_view(*await _my_creator(user))
+
+
+@api.post("/originals/studio/page/withdraw")
+async def originals_page_withdraw(user=Depends(current_user)):
+    c, games = await _my_creator(user)
+    if c and c.get("pending_status") == "waiting":
+        await db.original_creators.update_one({"id": c["id"], "pending_status": "waiting"}, {"$set": {"pending_status": "draft"}})
+        c, games = await _my_creator(user)
+    return _creator_owner_view(c, games)
+
+
+@api.get("/admin/original-pages")
+async def admin_creator_pages(user=Depends(current_user)):
+    require_admin(user)
+    out = []
+    for c in await db.original_creators.find({"pending_status": "waiting"}, {"_id": 0}).sort("submitted_at", 1).to_list(100):
+        games = await db.originals.find({"developer_id": c["user_id"], "status": "approved"}, {"_id": 0}).to_list(200)
+        out.append({"id": c["id"], "slug": c["slug"], "submitted_at": c["submitted_at"], "public": _creator_public(c, games),
+                    "next": _creator_public({**c, **c["pending"]}, games)})
+    return {"pages": out}
+
+
+@api.post("/admin/original-pages/{creator_id}/review")
+async def admin_creator_review(creator_id: str, data: CreatorReviewInput, user=Depends(current_user)):
+    require_admin(user)
+    if data.action == "reject" and len(data.notes.strip()) < 3:
+        raise HTTPException(400, "Say what to change, so the creator knows.")
+    c = await db.original_creators.find_one({"id": creator_id}, {"_id": 0})
+    if not c:
+        raise HTTPException(404, "Creator not found")
+    # Only the version the admin saw: if the creator sent another one or took it back meanwhile, nothing changes.
+    stale = HTTPException(409, "The creator changed this page after you opened it. Reload to see the newest version.")
+    if c.get("submitted_at") != data.submitted_at:
+        raise stale
+    fields = {"reviewed_by": user["id"], "reviewed_at": datetime.now(timezone.utc).isoformat()}
+    if data.action == "approve":
+        fields.update({**(c.get("pending") or {}), "pending": None, "pending_status": None, "review_notes": ""})
+    else:
+        fields.update({"pending_status": "returned", "review_notes": data.notes.strip()})
+    res = await db.original_creators.update_one(
+        {"id": creator_id, "pending_status": "waiting", "submitted_at": data.submitted_at}, {"$set": fields})
+    if not res.modified_count:
+        raise stale
+    return {"ok": True, "slug": c["slug"]}
+
+
+@api.put("/admin/originals/featured")
+async def admin_originals_featured(data: OriginalFeaturedInput, user=Depends(current_user)):
+    """The large game at the top of Discover."""
+    require_admin(user)
+    if data.original_id and not await db.originals.find_one({"id": data.original_id, "status": "approved"}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "That game isn't live.")
+    await db.originals_settings.update_one({"id": "main"}, {"$set": {"id": "main", "featured_id": data.original_id}}, upsert=True)
+    return {"featured": data.original_id}
 
 
 @api.get("/originals/studio/mine")
@@ -5129,7 +5384,10 @@ async def originals_detail(slug: str, user=Depends(optional_user)):
             "owned": await _owns_original(g, user["id"]),
             "promo_claimed": bool(await db.original_promo_claims.find_one({"original_id": g["id"], "user_id": user["id"]}, {"_id": 0, "id": 1})),
         })
-    return {"game": _original_public(g), "viewer": viewer}
+    creator = (await _creators_of([g])).get(g.get("developer_id")) if g.get("status") == "approved" else None
+    if is_admin:
+        viewer["featured"] = (await db.originals_settings.find_one({"id": "main"}, {"_id": 0}) or {}).get("featured_id") == g["id"]
+    return {"game": _original_public(g, creator), "viewer": viewer}
 
 
 @api.get("/originals/{original_id}/media/{name}")
@@ -5154,7 +5412,7 @@ async def originals_create(data: OriginalInput, user=Depends(current_user)):
     if await db.originals.count_documents({"developer_id": user["id"], "status": {"$in": ["draft", "pending_review"]}}) >= 5:
         raise HTTPException(429, "You have 5 games waiting already. Finish or submit those first.")
     base = gzo.slugify(data.title)
-    slug, n = base, 2
+    slug, n = (f"{base}-game" if base in gzo.RESERVED_SLUGS else base), 2
     while await db.originals.find_one({"slug": slug}, {"_id": 0, "id": 1}):
         slug, n = f"{base}-{n}", n + 1
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -7889,6 +8147,8 @@ async def startup():
         await db.app_signin_codes.create_index("created", expireAfterSeconds=3600)
         await db.payment_transactions.create_index("razorpay_order_id", sparse=True)
         await db.credit_codes.create_index("code", unique=True)
+        await db.original_creators.create_index("user_id", unique=True)
+        await db.original_creators.create_index("slug", unique=True)
         await db.credit_gifts.create_index("id", unique=True)
         await db.credit_gifts.create_index([("from_id", 1), ("at", -1)])
         await db.credit_code_misses.create_index([("user_id", 1), ("at", -1)])

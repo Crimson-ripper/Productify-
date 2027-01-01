@@ -67,7 +67,10 @@ import GameHostSelect from "@/pages/GameHostSelect";
 import GameSession from "@/pages/GameSession";
 import GameGuides from "@/pages/GameGuides";
 import GameGuide from "@/pages/GameGuide";
-import Originals from "@/pages/Originals";
+import Originals, { AllOriginals, OriginalCreators } from "@/pages/Originals";
+import OriginalCreator from "@/pages/OriginalCreator";
+import OriginalMyPage from "@/pages/OriginalMyPage";
+import OriginalApprovals from "@/pages/OriginalApprovals";
 import OriginalGame from "@/pages/OriginalGame";
 import OriginalsStudio from "@/pages/OriginalsStudio";
 import OriginalsReview from "@/pages/OriginalsReview";
@@ -132,6 +135,11 @@ const playRoutes = (
       <Route path="/games" element={<GameGuides />} />
       <Route path="/games/:slug" element={<GameGuide />} />
       <Route path="/originals" element={<Originals />} />
+      <Route path="/originals/all" element={<AllOriginals />} />
+      <Route path="/originals/creators" element={<OriginalCreators />} />
+      <Route path="/originals/creators/:slug" element={<OriginalCreator />} />
+      <Route path="/originals/my-page" element={<ProtectedRoute><OriginalMyPage /></ProtectedRoute>} />
+      <Route path="/originals/approvals" element={<ProtectedRoute><OriginalApprovals /></ProtectedRoute>} />
       <Route path="/originals/:slug" element={<OriginalGame />} />
       <Route path="/credits" element={<ProtectedRoute><CreditStore /></ProtectedRoute>} />
       <Route path="/usage" element={<ProtectedRoute><Usage /></ProtectedRoute>} />

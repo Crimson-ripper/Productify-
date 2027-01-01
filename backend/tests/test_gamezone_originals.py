@@ -107,7 +107,7 @@ class _Coll:
 class _DB:
     def __init__(self):
         for name in ("originals", "original_votes", "original_purchases", "original_promo_claims", "original_reports",
-                     "originals_ledger", "originals_settings", "instances", "gz_bad_machines"):
+                     "originals_ledger", "originals_settings", "original_creators", "instances", "gz_bad_machines"):
             setattr(self, name, _Coll())
         self.users = _Coll([
             {"id": "dev", "name": "Dev", "email": "d@example.com", "email_verified": True, "compute_credits": 20.0},
@@ -698,6 +698,108 @@ class AdminReviewTests(_Base):
         self.assertEqual(self.db.originals.rows[0]["play_seconds"], 0)
         self.assertEqual(self.db.originals_ledger.rows, [])
         self.assertEqual(self.db.users.rows[-1]["compute_credits"], 4.0)  # the admin pays for the machine
+
+
+class CreatorPageTests(_Base):
+    """Creator pages (2027-01-01): made from live games, changed only after an admin approves."""
+    page = {"name": "Star Makers", "bio": "We grow stars.", "links": ["stars.example.com", ""], "color": "#a893ff", "banner": "game:og-1", "pin": "og-1"}
+
+    def setUp(self):
+        super().setUp()
+        self.db.originals.rows += [_game(likes=3, dislikes=1, play_seconds=7200), _game(id="og-2", slug="hidden", title="Hidden", status="draft", approved_at=None)]
+
+    def send(self, **kw):
+        return self.c.put("/api/originals/studio/page", json={**self.page, **kw})
+
+    def waiting(self):
+        self.as_user("admin", role="admin")
+        return self.c.get("/api/admin/original-pages").json()["pages"]
+
+    def test_page_exists_for_live_games_only(self):
+        rows = self.c.get("/api/originals/creators").json()["creators"]
+        self.assertEqual([(c["slug"], c["name"], len(c["games"]), c["play_hours"], c["liked"]) for c in rows], [("dev", "Dev", 1, 2.0, 75)])
+        self.assertNotIn("user_id", rows[0])
+        self.assertEqual(self.c.get("/api/originals").json()["games"][0]["creator"], "dev")
+        self.assertEqual(self.c.get("/api/originals/star-garden").json()["game"]["creator"], "dev")
+        self.assertEqual(len(self.db.original_creators.rows), 1)
+        self.db.originals.rows[0]["status"] = "removed"
+        self.assertEqual(self.c.get("/api/originals/creators/dev").status_code, 404)
+
+    def test_same_name_gets_its_own_address(self):
+        self.db.originals.rows.append(_game(id="og-3", slug="other", developer_id="dev2"))
+        self.assertEqual(sorted(c["slug"] for c in self.c.get("/api/originals/creators").json()["creators"]), ["dev", "dev-2"])
+
+    def test_change_waits_then_goes_live(self):
+        self.as_user("dev")
+        r = self.send().json()
+        self.assertEqual((r["page"]["pending_status"], r["page"]["edit"]["links"], r["public"]["name"]), ("waiting", ["https://stars.example.com"], "Dev"))
+        self.assertEqual(self.c.get("/api/originals/creators/dev").json()["creator"]["name"], "Dev")
+        self.assertEqual(self.c.get("/api/admin/original-pages").status_code, 403)
+        w = self.waiting()[0]
+        self.assertEqual((w["public"]["name"], w["next"]["name"], w["next"]["pin"]), ("Dev", "Star Makers", "og-1"))
+        self.assertEqual(self.c.post(f"/api/admin/original-pages/{w['id']}/review", json={"action": "approve", "submitted_at": w["submitted_at"]}).status_code, 200)
+        c = self.c.get("/api/originals/creators/dev").json()["creator"]  # the address stays the same
+        self.assertEqual((c["name"], c["banner"], c["color"], c["games"][0]["developer_name"]), ("Star Makers", "game:og-1", "#a893ff", "Star Makers"))
+        self.assertEqual(self.c.get("/api/originals").json()["games"][0]["developer_name"], "Star Makers")
+        self.assertEqual(self.waiting(), [])
+
+    def test_admin_cannot_approve_a_version_they_did_not_see(self):
+        self.as_user("dev")
+        self.send()
+        w = self.waiting()[0]
+        self.as_user("dev")
+        self.send(name="Something else")
+        self.as_user("admin", role="admin")
+        url = f"/api/admin/original-pages/{w['id']}/review"
+        self.assertEqual(self.c.post(url, json={"action": "approve", "submitted_at": w["submitted_at"]}).status_code, 409)
+        self.assertEqual(self.db.original_creators.rows[0]["name"], "Dev")
+
+    def test_send_back_and_withdraw(self):
+        self.as_user("dev")
+        self.send()
+        w = self.waiting()[0]
+        url = f"/api/admin/original-pages/{w['id']}/review"
+        self.assertEqual(self.c.post(url, json={"action": "reject", "submitted_at": w["submitted_at"]}).status_code, 400)  # needs a reason
+        self.c.post(url, json={"action": "reject", "notes": "Use your own art", "submitted_at": w["submitted_at"]})
+        self.as_user("dev")
+        p = self.c.get("/api/originals/studio/page").json()["page"]
+        self.assertEqual((p["pending_status"], p["review_notes"], p["edit"]["name"]), ("returned", "Use your own art", "Star Makers"))
+        self.send()
+        self.assertEqual(self.c.post("/api/originals/studio/page/withdraw").json()["page"]["pending_status"], "draft")
+        self.assertEqual(self.waiting(), [])
+
+    def test_bad_input_is_refused(self):
+        self.as_user("dev")
+        for bad in ({"links": ["javascript:alert(1)"]}, {"links": ["ftp://a.com"]}, {"links": ["https://me:pw@a.com"]}, {"pin": "og-2"}, {"banner": "game:og-2"},
+                    {"banner": "picture"}, {"banner": "nope"}, {"name": "   "}, {"avatar_key": "originals/og-1/media/0123456789abcdef.png"}):
+            self.assertEqual(self.send(**bad).status_code, 400, bad)
+        self.assertEqual(self.send(color="red;x").status_code, 422)
+        self.as_user("p1")  # no games: no page
+        self.assertIsNone(self.c.get("/api/originals/studio/page").json()["page"])
+        self.assertEqual(self.send().status_code, 409)
+
+    def test_own_pictures(self):
+        self.as_user("dev")
+        up = self.c.post("/api/originals/studio/page/upload", json={"size": 10, "content_type": "image/png"}).json()
+        self.assertEqual(self.c.post("/api/originals/studio/page/upload", json={"size": 10, "content_type": "image/svg+xml"}).status_code, 400)
+        r = self.send(banner="picture", banner_key=up["key"]).json()
+        self.assertEqual(r["page"]["edit"]["banner_key"], up["key"])
+        self.assertIsNone(r["public"]["banner_image"])
+        server._r2_size = lambda key: 99 * 1024 ** 2
+        self.assertEqual(self.send(avatar_key=up["key"].replace(up["key"][-20:], "0123456789abcdef.png")).status_code, 413)
+
+    def test_featured_game(self):
+        self.assertIsNone(self.c.get("/api/originals").json()["featured"])
+        self.assertEqual(self.c.put("/api/admin/originals/featured", json={"original_id": "og-1"}).status_code, 403)
+        self.as_user("admin", role="admin")
+        self.assertEqual(self.c.put("/api/admin/originals/featured", json={"original_id": "og-2"}).status_code, 404)
+        self.c.put("/api/admin/originals/featured", json={"original_id": "og-1"})
+        self.assertEqual(self.c.get("/api/originals").json()["featured"], "og-1")
+        self.assertTrue(self.c.get("/api/originals/star-garden").json()["viewer"]["featured"])
+
+    def test_game_cannot_take_a_page_address(self):
+        self.as_user("dev")
+        self.assertEqual(self.c.post("/api/originals", json={"title": "Creators"}).json()["game"]["slug"], "creators-game")
 
 
 class RequirementTests(unittest.TestCase):

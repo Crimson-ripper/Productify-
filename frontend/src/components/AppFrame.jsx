@@ -27,12 +27,12 @@ export default function AppFrame({ items, cta, menu, label, testid, look = "", m
       <aside ref={side} className="cx-side" aria-label={label}>
         <Link to="/" className="cx-brand" title={`${menu.home} (home page)`}><span className="cx-mark">{mark}</span><span>{name}</span></Link>
         <nav className="cx-nav">
-          {shown.map(({ to, label: l, icon: Icon, soon, group, exact, sub, count }, i) => [
+          {shown.map(({ to, label: l, icon: Icon, soon, group, exact, sub, count, countLabel = "running" }, i) => [
             group && group !== shown[i - 1]?.group && <span key={`g-${group}`} className="cx-group">{group}</span>,
             soon
               ? <span key={l} className="cx-item is-soon" aria-disabled="true" title={`${l}: not available yet`}><Icon size={18} aria-hidden="true" /><span>{l}</span><small>Soon</small></span>
               : <NavLink key={to} to={to} end={!!exact} title={l} className={({ isActive }) => `cx-item${isActive ? " active" : ""}${sub ? " cx-sub" : ""}`}>
-                  <Icon size={18} aria-hidden="true" /><span>{l}</span>{count > 0 && <span className="cx-count" aria-label={`${count} running`}>{count}</span>}
+                  <Icon size={18} aria-hidden="true" /><span>{l}</span>{count > 0 && <span className="cx-count" aria-label={`${count} ${countLabel}`}>{count}</span>}
                 </NavLink>])}
         </nav>
         <div className="cx-foot">

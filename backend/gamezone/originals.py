@@ -20,6 +20,8 @@ import io
 import re
 import shlex
 import zipfile
+import zlib
+from urllib.parse import urlsplit
 
 PLATFORMS = ("windows", "linux")
 MAX_BUILD_BYTES = 50 * 1024 ** 3         # 2026-12-05: big builds upload in parts (multipart)
@@ -73,6 +75,34 @@ STATUSES = ("draft", "pending_review", "approved", "rejected", "removed")
 def slugify(title: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")
     return s[:60].strip("-") or "game"
+
+
+# Creator pages (2027-01-01). Game addresses can't take the words these pages use.
+RESERVED_SLUGS = {"all", "creators", "studio", "review", "my-page", "approvals"}
+CREATOR_PATTERNS = ("stars", "waves", "bricks", "checks")
+CREATOR_COLORS = ("#ffd3cb", "#ff7d5c", "#ffc648", "#c8f04c", "#2fc7a4", "#8fd8ff", "#a893ff")
+
+
+def creator_look(user_id: str) -> tuple:
+    """A starting colour and pattern for a new page: always the same for the same person."""
+    n = zlib.crc32(user_id.encode())
+    return CREATOR_COLORS[n % len(CREATOR_COLORS)], CREATOR_PATTERNS[n // 7 % len(CREATOR_PATTERNS)]
+
+
+def clean_link(url: str) -> str:
+    """A web address a creator may show: http(s) only, no sign-in part ("example.com" becomes https)."""
+    url = url.strip()
+    if "://" not in url:
+        url = "https://" + url
+    try:
+        u = urlsplit(url)
+        host, _ = u.hostname or "", u.port
+    except ValueError:
+        u, host = urlsplit(""), ""
+    if (len(url) > 200 or re.search(r"[\s<>\"'\\]", url) or u.scheme.lower() not in ("http", "https") or "@" in u.netloc
+            or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]", host)):
+        raise ValueError("Links must be web addresses, like https://example.com")
+    return url
 
 
 def money(x: float) -> float:
