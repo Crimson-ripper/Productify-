@@ -7,12 +7,20 @@ import { useAuth } from "@/contexts/AuthContext";
 import { GZ_NAME } from "@/lib/site";
 import { toast } from "sonner";
 import { track } from "@/lib/analytics";
+import { browserGame } from "@/lib/browserGames";
+import BrowserOriginal from "@/pages/BrowserOriginal";
 import { OriginalCover, likePct, originalMedia } from "@/pages/Originals";
 
 const PLATFORM = { windows: "Windows build (runs through Proton)", linux: "Linux build" };
 
+// Browser games come from lib/browserGames.js; everything else is an uploaded Original from the API.
 export default function OriginalGame() {
   const { slug } = useParams();
+  const inBrowser = browserGame(slug);
+  return inBrowser ? <BrowserOriginal game={inBrowser} /> : <UploadedOriginal slug={slug} />;
+}
+
+function UploadedOriginal({ slug }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [data, setData] = useState(undefined);

@@ -24,7 +24,7 @@ export const GZ_FAQ = [
   ["Is my Steam or Epic account safe?", "You sign in yourself on a machine that only you are using. When the session ends, the machine is deleted with everything on it, including your sign-in."],
   ["What happens to my saved games?", "Your progress is kept through Steam's and Epic's cloud saves, so you can carry on next time on any machine."],
   ["How long does it take to start?", "Usually about 5–10 minutes while we prepare the machine. You're not charged during setup."],
-  ["Can I play on a Mac or phone?", `Not yet. ${APP_NAME} is available for Windows 10/11 PCs only for now.`],
+  ["Can I play on a Mac or phone?", `Originals marked "Play in browser" work on phones and any computer with a modern browser. Everything else needs ${APP_NAME}, which is available for Windows 10/11 PCs only for now.`],
 ];
 
 // Gamezone app → Help (2026-12-14): problems players hit, in the order they meet them.

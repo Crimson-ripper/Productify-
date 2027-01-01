@@ -34,7 +34,9 @@ for (const [k, v] of Object.entries(process.env)) if (k.startsWith("REACT_APP_")
 const IS_PLAY = env.REACT_APP_SITE === "play";
 // Game info pages: one per slug in src/lib/gameGuides.js.
 const GUIDES = [...fs.readFileSync(path.join(root, "src", "lib", "gameGuides.js"), "utf8").matchAll(/slug: "([a-z0-9-]+)"/g)].map((m) => `/games/${m[1]}`);
-const ROUTES = IS_PLAY ? ["/", "/arcadia", "/help", "/games", ...GUIDES, "/originals", ...LEGAL] : MAIN_ROUTES;
+// Originals that run in the browser: one page per slug in src/lib/browserGames.js.
+const BROWSER = [...fs.readFileSync(path.join(root, "src", "lib", "browserGames.js"), "utf8").matchAll(/slug: "([a-z0-9-]+)"/g)].map((m) => `/originals/${m[1]}`);
+const ROUTES = IS_PLAY ? ["/", "/arcadia", "/help", "/games", ...GUIDES, "/originals", ...BROWSER, ...LEGAL] : MAIN_ROUTES;
 // The shop and sell pages are only pre-rendered while the marketplace is on (lib/features.js).
 if (!IS_PLAY && env.REACT_APP_MARKETPLACE_ENABLED === "true") ROUTES.push("/shop", "/sell");
 
